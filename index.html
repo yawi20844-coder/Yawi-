@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#f7f6f2" />
+  <meta name="description" content="Find Roblox private server listings and open them safely in Roblox." />
+  <title>Server Scout — Roblox private servers</title>
+  <link rel="preconnect" href="https://tr.rbxcdn.com" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="ui-enhancements.css" />
+  <link rel="stylesheet" href="link-checker.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#top" aria-label="Server Scout home">
+        <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="m8.1 4.9 19 7.1-7.1 19-19-7.1z"/><path class="brand-hole" d="m13.3 14.4 5.4 2-2 5.4-5.4-2z"/></svg></span>
+        <span>server<span class="brand-light">scout</span><small>ROBLOX COMMUNITY</small></span>
+      </a>
+      <div class="nav-caption">DISCOVER</div>
+      <button class="nav-item active" data-filter="all"><span class="nav-icon">⌕</span> All games <span class="nav-count" id="all-count">18</span></button>
+      <button class="nav-item" data-filter="popular"><span class="nav-icon">↗</span> Popular now</button>
+      <button class="nav-item" data-filter="saved"><span class="nav-icon">♡</span> Saved games <span class="nav-count" id="saved-count">0</span></button>
+      <div class="sidebar-note">
+        <span class="note-icon">✦</span>
+        <strong>More games, always.</strong>
+        <p>Browse the live directory for newly added games and fresh server listings.</p>
+        <a href="https://rbxservers.xyz/discover" target="_blank" rel="noopener noreferrer">Open live directory <span>↗</span></a>
+      </div>
+      <div class="sidebar-bottom"><span class="pulse"></span> Links open on RBXServers <span class="version">v1.1</span></div>
+    </aside>
+
+    <main id="top">
+      <header class="topbar">
+        <button class="mobile-menu" id="menu-btn" aria-label="Toggle menu">☰</button>
+        <div class="breadcrumb">Explore <span>/</span> <b id="crumb-label">All games</b></div>
+        <a class="top-link" href="https://rbxservers.xyz/discover" target="_blank" rel="noopener noreferrer">RBXServers <span>↗</span></a>
+      </header>
+
+      <section class="hero">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="live-dot"></span> PRIVATE SERVER FINDER</div>
+          <h1>Find your next<br /><em>quiet corner.</em></h1>
+          <p>Browse Roblox games, then jump straight to their current private server listings.</p>
+          <a class="primary-cta" href="https://rbxservers.xyz/discover" target="_blank" rel="noopener noreferrer">Explore every game <span>↗</span></a>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div>
+          <div class="art-spark spark-a">✦</div><div class="art-spark spark-b">✳</div>
+          <div class="art-cube"><span></span></div>
+          <div class="art-label"><span class="live-dot"></span> LISTINGS ON SOURCE <b>LIVE</b></div>
+          <div class="art-mini mini-one">↗ <span>Find a server</span></div><div class="art-mini mini-two">✦ <span>Join your friends</span></div>
+        </div>
+      </section>
+
+      <section class="link-checker" aria-labelledby="checker-title">
+        <div class="checker-copy"><div class="eyebrow muted">PRIVATE SERVER INVITE</div><h2 id="checker-title">Have a server link?</h2><p>Check that it’s a Roblox private-server link, then open it through Roblox’s official HTTPS page.</p><div class="checker-note"><span>ⓘ</span> Only Roblox can confirm server access. Expired invites, account restrictions, and full or unavailable servers must be checked in Roblox.</div></div>
+        <form id="link-form" class="checker-form" novalidate>
+          <label for="private-link">Roblox private server URL</label>
+          <div class="link-input-row"><input id="private-link" type="url" inputmode="url" placeholder="https://www.roblox.com/share?code=…&type=Server" autocomplete="url"/><button type="submit">Check link <span>→</span></button></div>
+          <p class="check-status" id="check-status" aria-live="polite">Accepted formats: Roblox game invite or share link.</p>
+          <div class="link-actions"><a class="open-roblox" id="open-roblox" href="#" target="_blank" rel="noopener noreferrer" hidden>Open in Roblox <span>↗</span></a><button class="copy-link" id="copy-link" type="button" hidden>Copy invite</button></div>
+        </form>
+      </section>
+
+      <section class="catalog-section">
+        <div class="section-heading">
+          <div><div class="eyebrow muted">THE DIRECTORY</div><h2 id="section-title">Popular games</h2><p class="section-subtitle">Choose a game to see its latest community listings.</p></div>
+          <button class="sync-button" id="refresh-btn" title="Open the current live game directory"><span class="refresh-icon">↗</span> Live game directory</button>
+        </div>
+        <div class="toolbar">
+          <label class="search-box"><span>⌕</span><input id="search" type="search" placeholder="Search games..." autocomplete="off"/><kbd id="search-shortcut">⌘ K</kbd></label>
+          <div class="chip-row" id="chips"><button class="chip selected" data-category="All">All games</button><button class="chip" data-category="Adventure">Adventure</button><button class="chip" data-category="Roleplay">Roleplay</button><button class="chip" data-category="Simulator">Simulator</button><button class="chip" data-category="Action">Action</button></div>
+        </div>
+        <div class="results-line"><span id="result-label">Showing a selection of popular games</span><div class="results-tools"><label class="sort-control">Sort <select id="sort-select" aria-label="Sort games"><option value="featured">Featured</option><option value="az">Name: A to Z</option><option value="za">Name: Z to A</option></select></label><div class="view-toggle" role="group" aria-label="Layout"><button class="view-button selected" data-view="grid" aria-label="Grid view" aria-pressed="true">▦</button><button class="view-button" data-view="list" aria-label="List view" aria-pressed="false">☷</button></div></div></div>
+        <div class="game-grid" id="game-grid" aria-live="polite"></div>
+        <div class="empty-state" id="empty-state" hidden><div>⌕</div><h3>No games found</h3><p>Try another search, or browse the complete live directory.</p><a href="https://rbxservers.xyz/discover" target="_blank" rel="noopener noreferrer">Browse all games ↗</a></div>
+        <div class="bottom-banner"><div class="banner-icon">✦</div><div><strong>Looking for a game you don't see?</strong><p>New and less popular games are listed in the full live directory.</p></div><a href="https://rbxservers.xyz/discover" target="_blank" rel="noopener noreferrer">Browse all games <span>↗</span></a></div>
+      </section>
+      <footer><span>Server Scout <span class="footer-dot">·</span> Unofficial community directory</span><span>Roblox is a trademark of Roblox Corporation.</span></footer>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>
