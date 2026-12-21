@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "Neighborhood Wars AR: Infinity",
+    "slug": "lightstrike-ar",
+    "version": "1.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "lightstrikear",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "backgroundColor": "#070712"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.yawi.lightstrikear",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Neighborhood Wars AR: Infinity uses the camera to show the virtual AR arena over your room.",
+        "NSMotionUsageDescription": "Neighborhood Wars AR: Infinity uses motion sensors to aim with your phone."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#070712"
+      },
+      "package": "com.yawi.lightstrikear",
+      "permissions": [
+        "CAMERA",
+        "VIBRATE"
+      ]
+    },
+    "plugins": [
+      "expo-camera",
+      "expo-sensors"
+    ]
+  }
+}
