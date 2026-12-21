@@ -12,6 +12,8 @@ import Game from './src/screens/Game.js';
 import Results from './src/screens/Results.js';
 import Supply from './src/screens/Supply.js';
 import { StatsScreen, SettingsScreen, HowToScreen } from './src/screens/Meta.js';
+import { CAMPAIGN_MISSIONS, evaluateCampaign } from './src/data/game.js';
+import { CommandCenter, WeaponLab, ResearchLab, Hangar, CampaignScreen, TrophyRoom, PersonalRoom } from './src/screens/HQ.js';
 
 export default function App() {
   const [profile, setProfile] = useState(null);
@@ -58,14 +60,46 @@ export default function App() {
     const baseNow = profileRef.current ? refreshDaily({ ...profileRef.current }) : null;
     const dropsEarned = baseNow ? Math.min(r.dropsEarned || 0, dropsLeftToday(baseNow)) : 0;
     r = { ...r, dropsEarned };
+    // Sequential campaign: only the next incomplete operation can complete,
+    // and only its own mode counts — evaluated here so rewards apply once.
+    let campaignReward = null;
+    const curP = profileRef.current;
+    if (curP && !r.aborted) {
+      const nextMission = CAMPAIGN_MISSIONS.find((m) => !(curP.campaignCompleted || {})[m.id]);
+      if (nextMission && r.mode === nextMission.mode) {
+        const ev = evaluateCampaign(nextMission, r);
+        if (ev.done) {
+          campaignReward = {
+            title: nextMission.title,
+            credits: nextMission.reward.credits || 0,
+            rp: nextMission.reward.rp || 0,
+            components: nextMission.reward.components || 0,
+          };
+          r = { ...r, campaignReward, campaignMissionId: nextMission.id };
+        }
+      }
+    }
     setResults(r);
     setProfile((prev) => {
       if (!prev) return prev;
       const p = refreshDaily({ ...prev });
       const next = {
         ...p,
-        credits: p.credits + r.credits,
+        credits: p.credits + r.credits + (campaignReward ? campaignReward.credits : 0),
         xp: p.xp + r.xp,
+        researchPoints: (p.researchPoints || 0) + (r.rp || 0) + (campaignReward ? campaignReward.rp : 0),
+        components: (p.components || 0) + (r.components || 0) + (campaignReward ? campaignReward.components : 0),
+        campaignCompleted: campaignReward
+          ? { ...(p.campaignCompleted || {}), [r.campaignMissionId]: true }
+          : (p.campaignCompleted || {}),
+        weaponKills: Object.entries(r.killsByWeapon || {}).reduce(
+          (acc, [wid, n]) => { acc[wid] = (acc[wid] || 0) + n; return acc; },
+          { ...(p.weaponKills || {}) },
+        ),
+        bossTrophies: (r.bossIds || []).reduce(
+          (acc, bid) => { acc[bid] = (acc[bid] || 0) + 1; return acc; },
+          { ...(p.bossTrophies || {}) },
+        ),
         dropsToday: (p.dropsToday || 0) + dropsEarned,
         dropDayKey: p.dropDayKey,
         bonusTacticals: r.bonusTacticalConsumed ? 0 : p.bonusTacticals,
@@ -76,7 +110,8 @@ export default function App() {
           soloKills: p.stats.soloKills + (r.soloKills || 0),
           botKills: p.stats.botKills + (r.botKills || 0),
           bossKills: p.stats.bossKills + (r.bossKills || 0),
-          waves: p.stats.waves + (r.mode === 'solo' ? r.waveReached : 0),
+          zombieKills: (p.stats.zombieKills || 0) + (r.zombieKills || 0),
+          waves: p.stats.waves + (r.waveReached || 0),
           bestWave: Math.max(p.stats.bestWave || 0, r.bestWave || 0),
           shotsFired: p.stats.shotsFired + r.shots,
           shotsHit: p.stats.shotsHit + r.hits,
@@ -128,7 +163,28 @@ export default function App() {
         <Home profile={profile} onUpdate={persist} go={go} startMatch={startMatch} />
       )}
       {screen === 'gunsmith' && (
-        <Gunsmith profile={profile} onUpdate={persist} back={backHome} />
+        <Gunsmith profile={profile} onUpdate={persist} back={backHome} go={go} />
+      )}
+      {screen === 'hq' && (
+        <CommandCenter profile={profile} go={go} startMatch={startMatch} back={backHome} />
+      )}
+      {screen === 'lab' && (
+        <WeaponLab profile={profile} onUpdate={persist} back={() => go('hq')} />
+      )}
+      {screen === 'research' && (
+        <ResearchLab profile={profile} onUpdate={persist} back={() => go('hq')} />
+      )}
+      {screen === 'hangar' && (
+        <Hangar profile={profile} onUpdate={persist} back={() => go('hq')} />
+      )}
+      {screen === 'campaign' && (
+        <CampaignScreen profile={profile} back={() => go('hq')} startMatch={startMatch} />
+      )}
+      {screen === 'trophy' && (
+        <TrophyRoom profile={profile} back={() => go('hq')} />
+      )}
+      {screen === 'personal' && (
+        <PersonalRoom profile={profile} onUpdate={persist} back={() => go('hq')} go={go} />
       )}
       {screen === 'setup' && (
         <Setup

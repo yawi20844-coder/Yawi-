@@ -33,6 +33,8 @@ export default function Supply({ profile, onUpdate, back }) {
       if (r.kind === 'credits') {
         next.credits = p.credits + r.amount;
         next.stats = { ...p.stats, creditsEarned: p.stats.creditsEarned + r.amount };
+      } else if (r.kind === 'components') {
+        next.components = (p.components || 0) + r.amount;
       } else if (r.kind === 'tint') {
         if (!p.ownedTints.includes(r.tintId)) next.ownedTints = [...p.ownedTints, r.tintId];
         else {

@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "LightStrike AR",
+    "name": "Neighborhood Wars AR: Infinity",
     "slug": "lightstrike-ar",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "lightstrikear",
@@ -17,8 +17,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.yawi.lightstrikear",
       "infoPlist": {
-        "NSCameraUsageDescription": "LightStrike AR uses the camera to show the AR laser-tag arena over your room.",
-        "NSMotionUsageDescription": "LightStrike AR uses motion sensors to aim with your phone."
+        "NSCameraUsageDescription": "Neighborhood Wars AR: Infinity uses the camera to show the virtual AR arena over your room.",
+        "NSMotionUsageDescription": "Neighborhood Wars AR: Infinity uses motion sensors to aim with your phone."
       }
     },
     "android": {

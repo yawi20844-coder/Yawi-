@@ -13,9 +13,13 @@ export default function Results({ results, profile, onHome, onRematch, goSupply 
 
   const headline = results.aborted
     ? 'MATCH ENDED'
-    : results.mode === 'solo'
+    : ['solo', 'campaign', 'zombie', 'core', 'training', 'coop'].includes(results.mode)
       ? `SURVIVED TO WAVE ${results.waveReached}`
-      : results.isWin ? '🏆 VICTORY!' : 'MATCH OVER';
+      : results.mode === 'bossrush'
+        ? (results.isWin ? '🏆 BOSS RUSH CLEARED!' : `BOSS ${results.waveReached}/5 — RUN OVER`)
+        : results.mode === 'timeattack'
+          ? (results.isWin ? '⏱ TARGET SMASHED!' : '⏱ TIME ATTACK OVER')
+          : results.isWin ? '🏆 VICTORY!' : 'MATCH OVER';
 
   return (
     <Screen>
@@ -28,10 +32,19 @@ export default function Results({ results, profile, onHome, onRematch, goSupply 
           {results.dropsEarned > 0 && (
             <Text style={styles.rewardDrop}>📦 +{results.dropsEarned} Supply Drop{results.dropsEarned > 1 ? 's' : ''}!</Text>
           )}
+          {(results.rp || 0) > 0 && <Text style={styles.rewardRp}>+{results.rp} RP</Text>}
+          {(results.components || 0) > 0 && <Text style={styles.rewardComp}>+{results.components} Components</Text>}
         </View>
         <Text style={styles.rankLine}>
           Rank: {rank.name} · Balance: {creditsText(profile.credits)}
         </Text>
+        {results.campaignReward && (
+          <Text style={styles.campaignLine}>
+            📜 Campaign complete: {results.campaignReward.title} · +{creditsText(results.campaignReward.credits)}
+            {results.campaignReward.rp ? ` · +${results.campaignReward.rp} RP` : ''}
+            {results.campaignReward.components ? ` · +${results.campaignReward.components} Components` : ''}
+          </Text>
+        )}
         <View style={{ marginTop: 8 }}>
           <Bar value={rank.progress} color={C.accent2} height={8} />
         </View>
@@ -66,11 +79,16 @@ export default function Results({ results, profile, onHome, onRematch, goSupply 
           <StatCell label="Bosses destroyed" value={results.bossKills} />
           <StatCell label="Time" value={`${mins}:${String(secs).padStart(2, '0')}`} />
         </View>
-        {results.mode === 'solo' && (
+        {(results.waveReached > 0 || (results.zombieKills || 0) > 0) && (
           <View style={styles.statGrid}>
-            <StatCell label="Best wave" value={results.waveReached} color={C.cyan} />
+            <StatCell label="Best wave" value={results.waveReached || '—'} color={C.cyan} />
             <StatCell label="Drones tagged" value={results.soloKills} />
-            <StatCell label="Bots tagged" value={results.botKills} />
+            <StatCell label="Zombies tagged" value={results.zombieKills || 0} />
+          </View>
+        )}
+        {results.mode === 'core' && (
+          <View style={styles.statGrid}>
+            <StatCell label="Core" value={results.coreLost ? 'DESTROYED' : 'HELD'} color={results.coreLost ? C.red : C.green} />
           </View>
         )}
       </Card>
@@ -95,6 +113,9 @@ const styles = StyleSheet.create({
   rewardCredits: { color: C.amber, fontSize: 19, fontWeight: '900' },
   rewardXp: { color: C.cyan, fontSize: 19, fontWeight: '900' },
   rewardDrop: { color: '#fb923c', fontSize: 16, fontWeight: '900' },
+  rewardRp: { color: C.cyan, fontSize: 16, fontWeight: '900' },
+  rewardComp: { color: C.pink, fontSize: 16, fontWeight: '900' },
+  campaignLine: { color: C.green, fontSize: 13.5, fontWeight: '800', marginTop: 8, textAlign: 'center' },
   rankLine: { color: C.muted, fontSize: 13, marginTop: 12 },
   podiumRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.06)' },
   podiumRank: { fontSize: 20, width: 34, textAlign: 'center' },

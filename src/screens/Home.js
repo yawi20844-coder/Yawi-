@@ -22,8 +22,8 @@ export default function Home({ profile, onUpdate, go, startMatch }) {
     <Screen>
       {/* Header / identity */}
       <View style={styles.hero}>
-        <Text style={styles.logo}>LIGHTSTRIKE <Text style={styles.logoAccent}>AR</Text></Text>
-        <Text style={styles.tagline}>Your phone is the blaster. Your room is the arena.</Text>
+        <Text style={styles.logo}>NEIGHBORHOOD WARS <Text style={styles.logoAccent}>AR: INFINITY</Text></Text>
+        <Text style={styles.tagline}>Your phone is the blaster. Your space is the arena. Virtual combat only — play privately and stay put.</Text>
         {editingName ? (
           <View style={styles.nameRow}>
             <TextInput
@@ -60,6 +60,20 @@ export default function Home({ profile, onUpdate, go, startMatch }) {
             </Text>
           </View>
         </View>
+        <View style={styles.walletRow}>
+          <View style={styles.walletChip}>
+            <Text style={styles.walletLabel}>RESEARCH PTS</Text>
+            <Text style={[styles.walletValue, { color: C.cyan }]}>{profile.researchPoints || 0} RP</Text>
+          </View>
+          <View style={styles.walletChip}>
+            <Text style={styles.walletLabel}>COMPONENTS</Text>
+            <Text style={[styles.walletValue, { color: C.pink }]}>{profile.components || 0}</Text>
+          </View>
+          <View style={styles.walletChip}>
+            <Text style={styles.walletLabel}>CAMPAIGN</Text>
+            <Text style={styles.walletValue}>{Object.keys(profile.campaignCompleted || {}).length}/12 done</Text>
+          </View>
+        </View>
         <View style={{ marginTop: 12 }}>
           <Bar value={rank.progress} color={C.accent2} height={9} />
           <Text style={styles.xpText}>
@@ -92,6 +106,45 @@ export default function Home({ profile, onUpdate, go, startMatch }) {
         <PrimaryButton title="▶  START TEAMS" color="#22c55e" onPress={() => startMatch('teams')} />
       </Card>
 
+      <Card>
+        <Text style={styles.modeTitle}>🧟 Zombie Horde</Text>
+        <Text style={styles.modeDesc}>
+          Shamblers walk you down — aim high for double-damage headshots. Wave clears pay bonus RP.
+        </Text>
+        <PrimaryButton title="▶  SURVIVE THE HORDE" color="#65a30d" onPress={() => startMatch('zombie')} />
+      </Card>
+      <Card>
+        <Text style={styles.modeTitle}>⬢ Core Defense</Text>
+        <Text style={styles.modeDesc}>
+          Defend the Core (300 HP) for 90 seconds. Raiders and zombies attack it directly — hold the line.
+        </Text>
+        <PrimaryButton title="▶  DEFEND THE CORE" color="#0284c7" onPress={() => startMatch('core')} />
+      </Card>
+      <Card>
+        <Text style={styles.modeTitle}>♛ Boss Rush</Text>
+        <Text style={styles.modeDesc}>
+          Five bosses back-to-back with escorts. Each kill drops a Supply Drop + RP + Components.
+        </Text>
+        <PrimaryButton title="▶  START BOSS RUSH" color="#9333ea" onPress={() => startMatch('bossrush')} />
+      </Card>
+      <Card>
+        <Text style={styles.modeTitle}>🤝 Co-op vs Swarm <Text style={styles.modeSub}>you + 2 ally bots</Text></Text>
+        <Text style={styles.modeDesc}>
+          Ally bots fight beside you through drone waves and boss fights. Tagged-out fighters respawn — the run only ends when you call it.
+        </Text>
+        <PrimaryButton title="▶  START CO-OP" color="#059669" onPress={() => startMatch('coop')} />
+      </Card>
+      <Card>
+        <Text style={styles.modeTitle}>⏱ Time Attack &amp; Training</Text>
+        <Text style={styles.modeDesc}>
+          60-second speed run (15+ tags to win), or the Training Room: endless targets, no rewards, unlimited respawns — perfect for testing new builds.
+        </Text>
+        <View style={styles.menuGrid}>
+          <GhostButton title="⏱ Time Attack" style={styles.menuBtn} onPress={() => startMatch('timeattack')} />
+          <GhostButton title="🎯 Training Room" style={styles.menuBtn} onPress={() => startMatch('training')} />
+        </View>
+      </Card>
+
       {/* Daily mission */}
       <SectionTitle>Daily Mission</SectionTitle>
       <Card>
@@ -121,7 +174,12 @@ export default function Home({ profile, onUpdate, go, startMatch }) {
       {/* Menu grid */}
       <SectionTitle>Base</SectionTitle>
       <View style={styles.menuGrid}>
-        <GhostButton title="🔫 Gunsmith" style={styles.menuBtn} onPress={() => go('gunsmith')} />
+        <GhostButton title="🏛 Command Center" style={styles.menuBtn} onPress={() => go('hq')} />
+        <GhostButton title="🔫 Armory (Gunsmith)" style={styles.menuBtn} onPress={() => go('gunsmith')} />
+        <GhostButton title="🧪 Weapon Lab" style={styles.menuBtn} onPress={() => go('lab')} />
+        <GhostButton title="🔬 Research Lab" style={styles.menuBtn} onPress={() => go('research')} />
+        <GhostButton title="🚁 Hangar" style={styles.menuBtn} onPress={() => go('hangar')} />
+        <GhostButton title="📜 Campaign" style={styles.menuBtn} onPress={() => go('campaign')} />
         <GhostButton title="📦 Supply Drops" style={styles.menuBtn} onPress={() => go('supply')} />
         <GhostButton title="🏆 Stats & Awards" style={styles.menuBtn} onPress={() => go('meta')} />
         <GhostButton title="⚙ Settings" style={styles.menuBtn} onPress={() => go('settings')} />
@@ -129,9 +187,10 @@ export default function Home({ profile, onUpdate, go, startMatch }) {
       </View>
 
       <Text style={styles.footerNote}>
-        Improvements over the original: no 322 MB download (runs in Expo Go / EAS), no ARCore-only lock-in,
-        desktop-style touch aiming fallback, photosensitivity mode, fair-play Armory Rules, and transparent
-        Supply Drop odds. Online rooms need a backend — bot matches here are labelled honestly as vs bots.
+        INFINITY build: campaign operations, Weapon Lab components & blueprints, a Research tree, support drones,
+        zombie horde, core defense, boss rush and an interactive HQ. All progression is earned by playing.
+        Online private rooms still need a backend — every bot match here is labelled honestly as vs bots.
+        Combat is entirely virtual: no physical weapons, nothing leaves your device.
       </Text>
     </Screen>
   );

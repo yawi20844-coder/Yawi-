@@ -2,6 +2,11 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { C } from '../theme.js';
 
+const DTYPE_LABELS = {
+  scout: 'SCOUT', gunner: 'GUNNER', weaver: 'WEAVER', tank: 'TANK', swarm: 'SWARM',
+  guardian: 'GUARDIAN', support: 'SUPPORT', elite: 'ELITE',
+};
+
 // Renders one target (drone / bot soldier / boss) at %-based coordinates.
 // Rotation for rotors uses `now` so the loop animation is driven by game frames.
 export default function TargetView({ e, now }) {
@@ -24,6 +29,21 @@ export default function TargetView({ e, now }) {
           <View style={styles.botGun} />
         </View>
         <Text style={styles.botName} numberOfLines={1}>{e.name}</Text>
+        {stunned && <Text style={styles.stunTag}>STUNNED</Text>}
+      </View>
+    );
+  }
+
+  if (e.kind === 'zombie') {
+    // Shambler: head hitbox is the top band — headshots deal bonus damage.
+    return (
+      <View style={[styles.botWrap, { left, top, width: size, height: size * 1.4, marginLeft: -size / 2, transform: [{ rotate: stunned ? '0deg' : `${Math.sin(now / 300 + (e.phase || 0)) * 7}deg` }] }]} pointerEvents="none">
+        <Bar value={e.hp / e.maxHp} color={bodyColor} />
+        <View style={[styles.botHead, { backgroundColor: flash ? '#ffffff' : '#a3e635' }]} />
+        <View style={[styles.botBody, { backgroundColor: bodyColor }]}>
+          <Text style={styles.botGlyph}>{stunned ? '✦' : '☠'}</Text>
+        </View>
+        <Text style={styles.botName} numberOfLines={1}>ZOMBIE</Text>
         {stunned && <Text style={styles.stunTag}>STUNNED</Text>}
       </View>
     );
@@ -54,7 +74,7 @@ export default function TargetView({ e, now }) {
         {isBoss && <Text style={styles.bossCrown}>♛</Text>}
       </View>
       <Text style={styles.droneLabel} numberOfLines={1}>
-        {isBoss ? e.name : stunned ? 'STUNNED' : e.label || ''}
+        {isBoss ? e.name : stunned ? 'STUNNED' : DTYPE_LABELS[e.dtype] || ''}
       </Text>
     </View>
   );

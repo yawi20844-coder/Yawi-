@@ -3,17 +3,18 @@ import { View, Text, StyleSheet } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { C } from '../theme.js';
 import { Screen, Card, PrimaryButton, GhostButton, SectionTitle, Chip, Bar, creditsText } from '../components/ui.js';
-import { WEAPONS, ATTACHMENTS, TINTS, weaponById, weaponStats } from '../data/game.js';
+import { WEAPONS, ATTACHMENTS, TINTS, weaponById, weaponStats, WEAPON_CATEGORY_TARGETS, masteryFor } from '../data/game.js';
 import GunView from '../components/GunView.js';
 
-export default function Gunsmith({ profile, onUpdate, back }) {
+export default function Gunsmith({ profile, onUpdate, back, go }) {
   const [selectedGun, setSelectedGun] = useState(profile.primaryGun || 'onyx');
   const gun = weaponById(selectedGun);
   const owned = profile.unlockedGuns.includes(selectedGun);
   const equipped = profile.equippedAttachments[selectedGun] || [];
   const isPrimary = profile.primaryGun === selectedGun;
   const isSecondary = profile.secondaryGun === selectedGun;
-  const fairNote = 'Note: “Base Stats (Fair)” Armory Rules in match setup disables attachment advantages for everyone.';
+  const fairNote = 'Note: “Base Stats (Fair)” Armory Rules in match setup disables attachment, component, mastery and research advantages for everyone.';
+  const mastery = masteryFor(profile.weaponKills?.[selectedGun] || 0);
 
   const buzz = () => { if (profile.settings.haptics) Haptics.selectionAsync().catch(() => {}); };
 
@@ -76,7 +77,7 @@ export default function Gunsmith({ profile, onUpdate, back }) {
     }
   };
 
-  const stats = weaponStats(selectedGun, equipped, false);
+  const stats = weaponStats(selectedGun, equipped, false, profile.equippedComponents?.[selectedGun] || []);
   const baseStats = weaponStats(selectedGun, [], false);
   const tint = TINTS.find((t) => t.id === profile.equippedTint) || TINTS[0];
 
@@ -115,6 +116,10 @@ export default function Gunsmith({ profile, onUpdate, back }) {
         </View>
         <Text style={styles.gunName}>{gun.name} <Text style={styles.gunRole}>· {gun.role}</Text></Text>
         <Text style={styles.gunDesc}>{gun.desc}</Text>
+        <Text style={styles.catLine}>
+          {gun.category} · Mastery: <Text style={{ color: C.green }}>{mastery.name}</Text> ({profile.weaponKills?.[gun.id] || 0} tags · +{Math.round((mastery.dmgMult - 1) * 100)}% dmg)
+        </Text>
+        {mastery.next && <Bar value={mastery.progress} color={C.green} height={6} />}
 
         <View style={styles.statsBox}>
           {statRow('Damage', Math.round(stats.dmg * 10) / 10, baseStats.dmg)}
@@ -154,6 +159,24 @@ export default function Gunsmith({ profile, onUpdate, back }) {
         <Text style={styles.hint}>In-match: tap 1/2 (or the gun buttons) to swap weapons instantly.</Text>
       </Card>
 
+      <SectionTitle>Arsenal Progress — toward 155 weapons</SectionTitle>
+      <Card>
+        {WEAPON_CATEGORY_TARGETS.map(([cat, target]) => {
+          const have = WEAPONS.filter((w) => w.category === cat && profile.unlockedGuns.includes(w.id)).length;
+          const total = WEAPONS.filter((w) => w.category === cat).length;
+          return (
+            <View key={cat} style={styles.catRow}>
+              <View style={styles.catRowTop}>
+                <Text style={styles.catName}>{cat}</Text>
+                <Text style={styles.catCount}>{have}/{target} unlocked · {total} in this release</Text>
+              </View>
+              <Bar value={have / target} color={C.accent} height={6} />
+            </View>
+          );
+        })}
+        <Text style={styles.hint}>Long-term target is 155 distinct weapons (10 categories). Recolors never count — every gun has its own handling, stats and build space.</Text>
+      </Card>
+
       <SectionTitle>Attachments — {gun.name} ({equipped.length}/2 slots)</SectionTitle>
       {ATTACHMENTS.map((att) => {
         const owns = profile.ownedAttachments.includes(att.id);
@@ -183,6 +206,7 @@ export default function Gunsmith({ profile, onUpdate, back }) {
         );
       })}
       <Text style={styles.hint}>{fairNote}</Text>
+      <GhostButton title="🧪 Open Weapon Lab (components & blueprints)" onPress={() => go && go('lab')} style={{ marginBottom: 12 }} />
 
       <SectionTitle>Weapon Tint</SectionTitle>
       <View style={styles.tintRow}>
@@ -238,4 +262,9 @@ const styles = StyleSheet.create({
   attName: { color: C.text, fontSize: 16, fontWeight: '800' },
   attDesc: { color: C.muted, fontSize: 13, lineHeight: 18, marginTop: 2 },
   tintRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 2 },
+  catLine: { color: C.muted, fontSize: 13.5, fontWeight: '700', marginBottom: 8 },
+  catRow: { marginBottom: 10 },
+  catRowTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
+  catName: { color: C.text, fontSize: 14, fontWeight: '800' },
+  catCount: { color: C.muted, fontSize: 12, fontWeight: '700' },
 });

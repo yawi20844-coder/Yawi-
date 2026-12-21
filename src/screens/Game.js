@@ -8,6 +8,7 @@ import GunView from '../components/GunView.js';
 import TargetView from '../components/TargetView.js';
 import {
   WEAPONS, weaponById, weaponStats, TACTICALS, BOT_NAMES, DIFFICULTIES, bossForWave, TINTS,
+  researchBonuses, masteryFor, SUPPORT_DRONES, ARENA_THEMES, BOSSES,
 } from '../data/game.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -27,6 +28,10 @@ function makeDrone(type, wave, diff) {
     gunner: { hp: 58, speed: 8, dmg: 9, size: 66, shotInt: 1800, color: '#fb923c', credit: 35 },
     weaver: { hp: 42, speed: 10, dmg: 7, size: 60, shotInt: 2100, color: '#facc15', credit: 35 },
     tank: { hp: 120, speed: 4.5, dmg: 12, size: 88, shotInt: 2600, color: '#ef4444', credit: 50 },
+    swarm: { hp: 14, speed: 17, dmg: 4, size: 40, shotInt: 3200, color: '#fda4af', credit: 12 },
+    guardian: { hp: 72, speed: 6, dmg: 8, size: 72, shotInt: 2200, color: '#38bdf8', credit: 45 },
+    support: { hp: 52, speed: 7, dmg: 0, size: 62, shotInt: 999999, color: '#4ade80', credit: 40 },
+    elite: { hp: 95, speed: 11, dmg: 10, size: 68, shotInt: 1200, color: '#c084fc', credit: 65 },
   }[type] || {};
   const hp = Math.round(base.hp * (1 + (wave - 1) * 0.12) * diff.droneHp);
   return {
@@ -36,22 +41,51 @@ function makeDrone(type, wave, diff) {
     vy: rand(-3, 3), phase: rand(0, 6.28),
     hp, maxHp: hp, size: base.size, color: base.color,
     dmg: base.dmg, shotInt: base.shotInt * rand(0.9, 1.25), nextShotAt: Date.now() + rand(1200, 3200),
-    credit: base.credit, xp: type === 'tank' ? 18 : 10,
+    credit: base.credit, xp: type === 'tank' || type === 'elite' ? 18 : type === 'swarm' ? 6 : 10,
+    behavior: type === 'guardian' ? 'shield' : type === 'support' ? 'support' : null,
+    healAt: Date.now() + 1200,
     flashUntil: 0, stunUntil: 0, tilt: 0, dead: false,
   };
 }
 
-function droneTypeForWave(wave) {
+// Game Director (fair, spawn-only adaptation — never touches hit registration):
+// tier 0 = easing (struggling player), 1 = standard, 2 = pressuring (thriving).
+function directorTierFor(session, player) {
+  const acc = session.shots > 20 ? session.hits / Math.max(1, session.shots) : 0.4;
+  const hpFrac = player.hp / Math.max(1, player.maxHp);
+  if (hpFrac < 0.35 || (session.shots > 60 && acc < 0.25)) return 0;
+  if (acc > 0.55 && hpFrac > 0.6 && session.kills > 8) return 2;
+  return 1;
+}
+
+function droneTypeForWave(wave, tier = 1) {
   const pool = ['scout', 'scout', 'weaver'];
   if (wave >= 2) pool.push('gunner');
-  if (wave >= 3) pool.push('gunner', 'weaver');
-  if (wave >= 4) pool.push('tank');
+  if (wave >= 3) pool.push('gunner', 'weaver', 'swarm');
+  if (wave >= 4) pool.push('guardian', 'support');
+  if (wave >= 5) pool.push('elite');
   if (wave >= 6) pool.push('tank', 'gunner');
+  if (tier === 0) return pick(pool.filter((x) => x !== 'tank' && x !== 'elite'));
+  if (tier === 2) pool.push('elite', 'tank', 'gunner');
   return pick(pool);
 }
 
-function makeBoss(wave, diff) {
-  const def = bossForWave(wave);
+function makeZombie(wave, diff) {
+  const hp = Math.round(48 * (1 + (wave - 1) * 0.14) * diff.droneHp);
+  const fromLeft = Math.random() < 0.5;
+  return {
+    id: uid(), kind: 'zombie', dtype: 'zombie', name: 'ZOMBIE', team: 'hostile',
+    x: fromLeft ? rand(4, 14) : rand(86, 96), y: rand(58, 70),
+    vx: 0, vy: 0, phase: rand(0, 6.28),
+    hp, maxHp: hp, size: 66, color: '#65a30d',
+    dmg: 7, shotInt: 999999, nextShotAt: Infinity, attackAt: 0,
+    credit: 22, xp: 12,
+    flashUntil: 0, stunUntil: 0, tilt: 0, dead: false,
+  };
+}
+
+function makeBoss(wave, diff, bossIdx = null) {
+  const def = bossIdx == null ? bossForWave(wave) : BOSSES[Math.max(0, bossIdx) % BOSSES.length];
   const hp = Math.round(220 * (1 + (Math.floor(wave / 5) - 1) * 0.6) * diff.droneHp * def.hpMult / 14);
   return {
     id: uid(), kind: 'boss', dtype: def.id, behavior: def.behavior, name: def.name,
@@ -61,7 +95,9 @@ function makeBoss(wave, diff) {
     nextShotAt: Date.now() + 1500, blinkAt: Date.now() + 2200, splitStage: 0,
     credit: Math.round(400 * diff.mult), xp: 150,
     flashUntil: 0, stunUntil: 0, tilt: 0, dead: false, bossDef: def,
-    stealth: def.behavior === 'stealth',
+    stealth: def.behavior === 'stealth' || def.id === 'oracle',
+    behavior2: def.id === 'sentinel' ? 'rapid' : def.id === 'oracle' ? 'blink' : null,
+    blinkAt2: Date.now() + 2600,
   };
 }
 
@@ -79,11 +115,30 @@ function makeBot(name, team, diff, idx) {
   };
 }
 
+const SOLO_WAVE_MODES = ['solo', 'campaign', 'bossrush', 'coop', 'zombie', 'core', 'timeattack', 'training'];
+
 function initGame(profile, setup) {
   const diff = DIFFICULTIES.find((d) => d.id === setup.difficulty) || DIFFICULTIES[1];
+  const res = researchBonuses(profile.research || {});
   const mkWeapon = (id) => {
-    const stats = weaponStats(id, profile.equippedAttachments[id] || [], setup.fairRules);
-    return { id, stats, ammo: stats.mag, reloadUntil: 0, heat: 0, overheated: false, lastShotAt: 0 };
+    const stats = weaponStats(
+      id,
+      profile.equippedAttachments[id] || [],
+      setup.fairRules,
+      profile.equippedComponents?.[id] || [],
+    );
+    // Research passives apply in all rules modes (account progression);
+    // Fair Rules only disables weapon attachments/components (above).
+    stats.dmg *= res.dmgMult;
+    stats.heatPerShot *= res.heatMult;
+    stats.reload *= res.reloadMult;
+    // Weapon mastery: +2% damage per tier for this weapon.
+    const mastery = masteryFor(profile.weaponKills?.[id] || 0);
+    stats.dmg *= mastery.dmgMult;
+    return {
+      id, stats, ammo: stats.mag, reloadUntil: 0, heat: 0, overheated: false, lastShotAt: 0,
+      fireMode: stats.auto ? 'auto' : 'semi', burstLeft: 0, burstNextAt: 0, chargeStartedAt: 0, spinHeldSince: 0,
+    };
   };
   const tacticalCounts = {};
   setup.tacticals.forEach((tid, i) => {
@@ -99,13 +154,23 @@ function initGame(profile, setup) {
   } else if (setup.mode === 'teams') {
     for (let i = 0; i < 2; i++) entities.push(makeBot(names[i], 'ally', diff, i));
     for (let i = 0; i < 3; i++) entities.push(makeBot(names[2 + i], 'enemy', diff, 2 + i));
+  } else if (setup.mode === 'coop') {
+    for (let i = 0; i < 2; i++) entities.push(makeBot(names[i], 'ally', diff, i));
   }
+  const droneEquip = SUPPORT_DRONES.find((d) => d.id === profile.equippedDrone) || null;
+  const shieldMax = res.shieldMax + (droneEquip?.key === 'shield' ? 30 : 0);
 
   return {
     mode: setup.mode, diff, fairRules: setup.fairRules,
     tacCounts: tacticalCounts, bonusConsumed: profile.bonusTacticals > 0,
     startedAt: now, ended: false, endSent: false, paused: false, pauseAt: 0,
-    player: { hp: 100, maxHp: 100, stance: 1, alive: true, respawnAt: 0, kills: 0, deaths: 0, flashUntil: 0 },
+    player: {
+      hp: 100 + res.maxHpBonus, maxHp: 100 + res.maxHpBonus,
+      shield: shieldMax, shieldMax, lastDamageAt: 0,
+      stance: 1, alive: true, respawnAt: 0, kills: 0, deaths: 0, flashUntil: 0,
+      regenPerSec: res.regenPerSec + (droneEquip?.key === 'mend' ? 1.5 : 0),
+    },
+    research: res, droneEquip, droneNextZapAt: now + 4000,
     weapons: { primary: mkWeapon(profile.primaryGun), secondary: mkWeapon(profile.secondaryGun) },
     activeSlot: 'primary',
     entities, projectiles: [], rockets: [], pending: [], tracers: [], floaters: [], feed: [],
@@ -114,8 +179,17 @@ function initGame(profile, setup) {
     hitmarkerUntil: 0, hitmarkerOk: true, overTarget: false,
     smokeUntil: 0, flashOverlayUntil: 0, shakeUntil: 0,
     wave: 1, wavePhase: 'fighting', waveSpawned: 0, waveTotal: 0, nextSpawnAt: now + 800, clearUntil: 0, bossAlive: false,
-    session: { shots: 0, hits: 0, shotsHitCounted: new Set(), kills: 0, soloKills: 0, botKills: 0, bossKills: 0, credits: 0, xp: 0, drops: 0 },
-    matchEndsAt: setup.mode === 'solo' ? 0 : now + MATCH_SECONDS * 1000,
+    session: {
+      shots: 0, hits: 0, kills: 0, soloKills: 0, botKills: 0, bossKills: 0, zombieKills: 0,
+      credits: 0, xp: 0, drops: 0, rp: 0, components: 0, killsByWeapon: {},
+    },
+    core: setup.mode === 'core' ? { hp: 300, maxHp: 300, alive: true } : null,
+    coreLost: false,
+    directorTier: 1,
+    matchEndsAt: setup.mode === 'ffa' || setup.mode === 'teams' ? now + MATCH_SECONDS * 1000
+      : setup.mode === 'timeattack' ? now + 60000
+      : setup.mode === 'core' ? now + 90000
+      : 0,
     banner: null, stanceWarnText: '',
   };
 }
@@ -129,6 +203,7 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
   const [cameraPerm, requestCameraPerm] = useCameraPermissions();
   const settings = profile.settings;
   const tint = TINTS.find((t) => t.id === profile.equippedTint) || TINTS[0];
+  const arenaTheme = ARENA_THEMES.find((t) => t.id === profile.equippedTheme) || ARENA_THEMES[0];
   const useCamera = settings.cameraDefault && cameraPerm?.granted;
 
   const g = G.current;
@@ -153,7 +228,7 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
   const hitRadius = (e) => {
     const { w, h } = arenaSize.current;
     const base = e.size / 2;
-    const mult = curWeapon().stats.hitboxMult;
+    const mult = curWeapon().stats.hitboxMult * (g.droneEquip?.key === 'mark' && e.team === 'hostile' ? 1.1 : 1);
     return {
       rx: (base / w) * 100 * mult,
       ry: (base / h) * 100 * mult,
@@ -175,9 +250,20 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
     const dy = (e.y - ay) / ry;
     return Math.sqrt(dx * dx + dy * dy);
   };
+  // Is point (px,py) within the target's ellipse of the segment (x1,y1)-(x2,y2)?
+  const distToSegment = (px, py, x1, y1, x2, y2, rx, ry) => {
+    const dx = x2 - x1; const dy = y2 - y1;
+    const len2 = dx * dx + dy * dy || 1;
+    let tt = ((px - x1) * dx + (py - y1) * dy) / len2;
+    tt = clamp(tt, 0, 1);
+    const cx = x1 + dx * tt; const cy = y1 + dy * tt;
+    const ex = (px - cx) / (rx || 1); const ey = (py - cy) / (ry || 1);
+    return Math.sqrt(ex * ex + ey * ey) <= 1;
+  };
   const hostilesOfPlayer = () => g.entities.filter((e) => !e.dead && canPlayerHit(e));
   function canPlayerHit(e) {
     if (g.mode === 'teams') return e.team === 'enemy';
+    if (g.mode === 'coop') return e.team === 'hostile';
     return true; // solo hostiles + ffa bots
   }
   const nearestAt = (ax, ay, pelletsActive) => {
@@ -208,11 +294,13 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
   };
 
   /* ---------------- damage / kills ---------------- */
-  const damageEntity = (e, rawDmg, killer) => {
+  const damageEntity = (e, rawDmg, killer, opts = {}) => {
     if (e.dead) return;
     const now = Date.now();
     let dmg = rawDmg;
-    let note = '';
+    let note = opts.note || '';
+    // Scout Drone equipment: marked targets take bonus damage from the player.
+    if (killer === 'player' && g.droneEquip?.key === 'mark') dmg *= 1.12;
     if (e.behavior === 'shield') {
       const cycle = (now / 1000) % 6;
       if (cycle < 4) { dmg *= 0.22; note = 'SHIELDED'; }
@@ -220,7 +308,7 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
     }
     e.hp -= dmg;
     e.flashUntil = now + 110;
-    if (killer === 'player') addFloater(e.x, e.y - 6, note ? `${note} ${Math.round(dmg)}` : `${Math.round(dmg)}`, note ? '#fbbf24' : '#fff');
+    if (killer === 'player') addFloater(e.x, e.y - 6, note ? `${note} ${Math.round(dmg)}` : `${Math.round(dmg)}`, note === 'CRIT' || note === 'HEADSHOT' ? '#4ade80' : note ? '#fbbf24' : '#fff');
     if (e.behavior === 'split' && e.kind === 'boss') {
       const stage = e.hp < e.maxHp * 0.66 ? 2 : e.hp < e.maxHp * 0.99 ? 1 : 0;
       if (stage > e.splitStage) {
@@ -242,24 +330,37 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
     const now = Date.now();
     const byPlayer = killer === 'player';
     if (byPlayer) {
-      const credits = Math.round((e.credit || 25) * (e.kind === 'bot' ? 1 : 1));
+      const training = g.mode === 'training';
+      const diffMult = (e.kind === 'drone' || e.kind === 'zombie') ? g.diff.mult : 1;
+      const credits = training ? 0 : Math.round((e.credit || 25) * diffMult * g.research.creditMult);
       g.session.credits += credits;
-      g.session.xp += e.xp || 10;
+      g.session.xp += training ? 0 : (e.xp || 10);
       g.player.kills += 1;
+      // Weapon mastery credit goes to the weapon in hand.
+      const wid = g.weapons[g.activeSlot].id;
+      g.session.killsByWeapon[wid] = (g.session.killsByWeapon[wid] || 0) + 1;
       if (e.kind === 'drone') g.session.soloKills += 1;
       if (e.kind === 'bot') g.session.botKills += 1;
+      if (e.kind === 'zombie') g.session.zombieKills += 1;
       if (e.kind === 'boss') {
         g.session.bossKills += 1;
-        g.session.drops += 1;
+        (g.session.bossIds = g.session.bossIds || []).push(e.dtype);
         g.bossAlive = false;
-        setBanner(`${e.name} DESTROYED`, `+${credits} LC · Supply Drop earned`, 2800);
+        if (!training) {
+          g.session.drops += 1;
+          g.session.rp += 2;
+          g.session.components += 2;
+        }
+        setBanner(`${e.name} DESTROYED`, training ? 'Target destroyed' : `+${credits} LC · Supply Drop + 2 RP`, 2800);
+      } else if (!training && (e.dtype === 'elite' || e.dtype === 'tank' || e.dtype === 'guardian')) {
+        g.session.components += 1;
       }
       buzz('kill');
     } else if (killer && typeof killer === 'object') {
       killer.kills = (killer.kills || 0) + 1;
     }
     const killerName = byPlayer ? profile.callsign : killer?.name;
-    if (g.mode === 'solo') {
+    if (SOLO_WAVE_MODES.includes(g.mode)) {
       if (e.kind === 'boss') addFeed(`💥 You destroyed ${e.name}!`);
       else addFeed(`Tagged ${e.name}`);
     } else if (e.kind === 'bot') {
@@ -276,7 +377,15 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
   const damagePlayer = (dmg, fromName) => {
     if (!g.player.alive || g.ended || g.paused) return;
     const now = Date.now();
-    g.player.hp -= dmg;
+    let remaining = dmg;
+    if (g.player.shield > 0) {
+      const absorbed = Math.min(g.player.shield, remaining);
+      g.player.shield -= absorbed;
+      remaining -= absorbed;
+      if (absorbed > 0) addFloater(50, 72, `SHIELD -${Math.round(absorbed)}`, '#7dd3fc');
+    }
+    g.player.hp -= remaining;
+    g.player.lastDamageAt = now;
     g.player.flashUntil = now + 280;
     g.shakeUntil = now + 220;
     buzz('heavy');
@@ -284,12 +393,26 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
       g.player.hp = 0;
       g.player.deaths += 1;
       addFeed(`💀 ${fromName || 'Hostile'} tagged you out`);
-      if (g.mode === 'solo') {
+      const runEndsOnDeath = ['solo', 'campaign', 'bossrush', 'zombie', 'core', 'timeattack'].includes(g.mode);
+      if (runEndsOnDeath) {
         endMatch(false, `You were tagged out on wave ${g.wave}`);
       } else {
         g.player.alive = false;
         g.player.respawnAt = now + 3000;
       }
+    }
+  };
+
+  const damageCore = (dmg, fromName) => {
+    if (!g.core || !g.core.alive || g.ended) return;
+    g.core.hp -= dmg;
+    addFloater(50, 74, `CORE -${Math.round(dmg)}`, '#f87171');
+    if (g.core.hp <= 0) {
+      g.core.hp = 0;
+      g.core.alive = false;
+      g.coreLost = true;
+      setBanner('CORE DESTROYED', `${fromName || 'Hostiles'} broke through`, 2600);
+      endMatch(false, 'The Core was destroyed');
     }
   };
 
@@ -311,6 +434,7 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
   /* ---------------- player weapons ---------------- */
   const startReload = (slot) => {
     const w = g.weapons[slot];
+    if (w.stats.energy) return; // energy cells regenerate instead
     if (w.ammo >= w.stats.mag || Date.now() < w.reloadUntil) return;
     w.reloadUntil = Date.now() + w.stats.reload * 1000;
   };
@@ -321,46 +445,87 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
     buzz('light');
   };
 
-  const fire = () => {
-    if (g.ended || g.paused || !g.player.alive) return;
-    const now = Date.now();
-    const w = curWeapon();
-    if (now < w.reloadUntil) return;
-    if (w.overheated) return;
-    if (w.ammo <= 0) { startReload(g.activeSlot); return; }
-    const rateMs = 1000 / w.stats.rate;
-    if (now - w.lastShotAt < rateMs) return;
+  const effectiveBurst = (w) => {
+    if (w.stats.multiMode) {
+      if (w.fireMode === 'burst') return 3;
+      if (w.fireMode === 'semi') return 0;
+    }
+    return w.stats.burst || 0;
+  };
+  const effectiveAuto = (w) => (w.stats.multiMode ? w.fireMode === 'auto' : w.stats.auto);
+
+  // Consumes ammo/heat for ONE round and resolves the shot. Returns success.
+  const looseShot = (w, now, dmgMult = 1) => {
+    if (now < w.reloadUntil || w.overheated) return false;
+    const cost = w.stats.energy ? w.stats.energyCost : 1;
+    if (w.ammo < cost) {
+      if (!w.stats.energy) startReload(g.activeSlot);
+      return false;
+    }
+    w.ammo -= cost;
     w.lastShotAt = now;
     g.lastFireAt = now;
-    w.ammo -= 1;
-    w.heat += w.stats.heatPerShot;
-    if (w.heat >= 100) { w.heat = 100; w.overheated = true; }
+    if (!w.stats.energy) {
+      w.heat += w.stats.heatPerShot;
+      if (w.heat >= 100) { w.heat = 100; w.overheated = true; }
+    }
     g.session.shots += 1;
 
     const a = aimPoint(now);
-    const hitSomethingIds = new Set();
+    const tracerColor = w.stats.cosmeticColor || tint.color;
+    const baseDmg = w.stats.dmg * dmgMult;
+    const critRoll = () => g.research.critChance > 0 && Math.random() < g.research.critChance;
 
     if (w.stats.blast > 0) {
-      // Rocket: travels to the aim point, then explodes.
       const dist = Math.hypot(a.x - 50, a.y - 92);
       g.rockets.push({
         id: uid(), kind: 'rocket', x0: 50, y0: 92, x1: a.x, y1: a.y,
-        t0: now, dur: Math.max(180, dist * 3.2), blast: w.stats.blast, dmg: w.stats.dmg,
+        t0: now, dur: Math.max(180, (dist * 3.2) / (w.stats.projSpeed || 1)),
+        blast: w.stats.blast, dmg: baseDmg, blastStun: w.stats.blastStun || 0,
       });
       buzz('light');
+    } else if (w.stats.pierce) {
+      // Damage every valid target along the gun->aim line (extended past the aim point).
+      const ex = a.x + (a.x - 50) * 0.4;
+      const ey = a.y + (a.y - 92) * 0.4;
+      addTracer(50, 92, ex, ey, tracerColor);
+      const hitIds = new Set();
+      for (const e of [...g.entities]) {
+        if (e.dead) continue;
+        const { rx, ry } = hitRadius(e);
+        if (distToSegment(e.x, e.y, 50, 92, ex, ey, rx, ry)) {
+          if (e.team === 'ally') {
+            if (!hitIds.has(e.id)) { addFloater(e.x, e.y - 6, 'FRIENDLY!', '#60a5fa'); hitIds.add(e.id); }
+            continue;
+          }
+          const isCrit = critRoll();
+          damageEntity(e, baseDmg * (isCrit ? 2 : 1), 'player', isCrit ? { note: 'CRIT' } : {});
+          if (!hitIds.has(e.id)) { g.session.hits += 1; hitIds.add(e.id); }
+          g.hitmarkerUntil = now + 180; g.hitmarkerOk = true;
+          buzz('hit');
+        }
+      }
     } else {
-      for (let p = 0; p < w.stats.pellets; p++) {
-        const cone = w.stats.pellets > 1 ? 6.5 : 0;
+      const hitSomethingIds = new Set();
+      for (let pel = 0; pel < w.stats.pellets; pel++) {
+        const cone = w.stats.pellets > 1 ? 3.5 + w.stats.pellets * 0.8 : 0;
         const px = a.x + (cone ? rand(-cone, cone) : 0);
         const py = a.y + (cone ? rand(-cone * 0.7, cone * 0.7) : 0);
         const target = nearestAt(px, py);
-        addTracer(50, 92, target ? target.x : px, target ? target.y : py, tint.color);
+        addTracer(50, 92, target ? target.x : px, target ? target.y : py, tracerColor);
         if (target && !target.dead) {
-          if (g.mode === 'teams' && target.team === 'ally') {
+          if (target.team === 'ally') {
             addFloater(target.x, target.y - 6, 'FRIENDLY!', '#60a5fa');
             g.hitmarkerUntil = now + 160; g.hitmarkerOk = false;
           } else {
-            damageEntity(target, w.stats.dmg, 'player');
+            let dmg = baseDmg;
+            let note = '';
+            if (critRoll()) { dmg *= 2; note = 'CRIT'; }
+            if (target.kind === 'zombie') {
+              const { ry } = hitRadius(target);
+              if (target.y - py > ry * 0.3) { dmg *= 2; note = 'HEADSHOT'; }
+            }
+            damageEntity(target, dmg, 'player', note ? { note } : {});
             if (!hitSomethingIds.has(target.id)) { g.session.hits += 1; hitSomethingIds.add(target.id); }
             g.hitmarkerUntil = now + 180; g.hitmarkerOk = true;
             buzz('hit');
@@ -368,7 +533,55 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
         }
       }
     }
-    if (w.ammo <= 0) startReload(g.activeSlot);
+    if (!w.stats.energy && w.ammo <= 0) startReload(g.activeSlot);
+    return true;
+  };
+
+  const fire = () => {
+    if (g.ended || g.paused || !g.player.alive) return;
+    const now = Date.now();
+    const w = curWeapon();
+    if (now < w.reloadUntil || w.overheated) return;
+    // Charged weapons: press starts the charge, release looses (releaseCharge).
+    if (w.stats.charge > 0) {
+      if (!w.chargeStartedAt) w.chargeStartedAt = now;
+      return;
+    }
+    const burstN = effectiveBurst(w);
+    if (burstN > 0) {
+      if (now < w.burstNextAt) return;
+      let queued = 0;
+      for (let i = 0; i < burstN; i++) {
+        g.pending.push({ at: now + i * 85, type: 'burstShot', slot: g.activeSlot, weaponId: w.id });
+        queued += 1;
+      }
+      w.burstNextAt = now + queued * 85 + 240;
+      w.lastShotAt = now;
+      g.lastFireAt = now;
+      return;
+    }
+    if (now - w.lastShotAt < 1000 / w.stats.rate) return;
+    looseShot(w, now, 1);
+  };
+
+  const releaseCharge = () => {
+    const w = curWeapon();
+    if (!w.stats.charge || !w.chargeStartedAt) return;
+    const now = Date.now();
+    const held = now - w.chargeStartedAt;
+    w.chargeStartedAt = 0;
+    const mult = 0.35 + 0.85 * clamp(held / (w.stats.charge * 1000), 0, 1);
+    looseShot(w, now, mult);
+  };
+
+  const cycleFireMode = (slot) => {
+    const w = g.weapons[slot];
+    if (!w.stats.multiMode) return;
+    const order = ['auto', 'burst', 'semi'];
+    const idx = order.indexOf(w.fireMode || 'auto');
+    w.fireMode = order[(idx + 1) % order.length];
+    addFloater(50, 60, `MODE: ${w.fireMode.toUpperCase()}`, '#34d399');
+    buzz('light');
   };
 
   const useTactical = (tid) => {
@@ -430,8 +643,19 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
   };
 
   const spawnSolo = (wave) => {
+    if (g.mode === 'bossrush') {
+      const boss = makeBoss(wave, g.diff, wave - 1);
+      g.entities.push(boss);
+      g.bossAlive = true;
+      for (let i = 0; i < 2; i++) g.entities.push(makeDrone(droneTypeForWave(wave, g.directorTier), wave, g.diff));
+      g.waveTotal = 3;
+      g.waveSpawned = 3;
+      setBanner(`⚠ ${boss.name} INCOMING`, `Boss ${wave}/5 — ${boss.bossDef.desc}`, 2800);
+      buzz('heavy');
+      return;
+    }
     const cfg = soloWaveConfig(wave);
-    g.waveTotal = cfg.total;
+    g.waveTotal = g.mode === 'zombie' ? cfg.total + 3 : cfg.total;
     g.waveSpawned = 0;
     if (cfg.boss) {
       const boss = makeBoss(wave, g.diff);
@@ -451,7 +675,7 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
     const seconds = Math.max(1, Math.round((now - g.startedAt) / 1000));
     let winBonusCredits = 0;
     let winBonusXp = 0;
-    if (isWin && !g.aborted) {
+    if (isWin && !g.aborted && g.mode !== 'training') {
       winBonusCredits = Math.round(150 * g.diff.mult);
       winBonusXp = 100;
     }
@@ -476,11 +700,17 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
     const results = {
       mode: g.mode, difficulty: g.diff.id, fairRules: g.fairRules,
       isWin: !!isWin && !g.aborted, aborted: !!g.aborted, reason: reason || '',
-      kills: g.session.soloKills + g.session.botKills,
+      kills: g.session.soloKills + g.session.botKills + g.session.zombieKills,
       soloKills: g.session.soloKills, botKills: g.session.botKills, bossKills: g.session.bossKills,
+      zombieKills: g.session.zombieKills,
+      rp: g.mode === 'training' ? 0 : (g.session.rp || 0),
+      components: g.mode === 'training' ? 0 : (g.session.components || 0),
+      killsByWeapon: g.session.killsByWeapon || {},
+      bossIds: g.session.bossIds || [],
+      coreLost: !!g.coreLost,
       deaths: g.player.deaths,
-      waveReached: g.mode === 'solo' ? g.wave : 0,
-      bestWave: g.mode === 'solo' ? g.wave : 0,
+      waveReached: SOLO_WAVE_MODES.includes(g.mode) ? g.wave : 0,
+      bestWave: SOLO_WAVE_MODES.includes(g.mode) ? g.wave : 0,
       shots: g.session.shots, hits: g.session.hits,
       seconds, credits, xp, dropsEarned: g.session.drops,
       podium,
@@ -505,29 +735,37 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
         w.ammo = w.stats.mag;
         w.reloadUntil = 0;
       }
+      if (w.stats.energy) w.ammo = Math.min(w.stats.mag, w.ammo + w.stats.energyRegen * dt);
       if (now - w.lastShotAt > 350) w.heat = Math.max(0, w.heat - 26 * dt * 2.2);
       if (w.overheated && w.heat <= 30) w.overheated = false;
     }
     // auto fire
-    if (g.firing && curWeapon().stats.auto) fire();
+    if (g.firing && effectiveAuto(curWeapon()) && !curWeapon().stats.charge) fire();
 
-    // solo wave flow
-    if (g.mode === 'solo') {
+    // wave flow (solo-family modes share the wave engine)
+    if (SOLO_WAVE_MODES.includes(g.mode)) {
       if (g.wavePhase === 'fighting') {
         if (g.waveSpawned === 0 && g.waveTotal === 0) {
           spawnSolo(g.wave);
-          if (!g.bossAlive) setBanner(`WAVE ${g.wave}`, `${g.waveTotal} drones inbound`, 1600);
+          if (!g.bossAlive) setBanner(`WAVE ${g.wave}`, `${g.waveTotal} ${g.mode === 'zombie' ? 'zombies' : g.mode === 'core' ? 'raiders — defend the CORE' : 'drones'} inbound`, 1600);
         } else if (g.waveSpawned < g.waveTotal && now >= g.nextSpawnAt && g.entities.length < 9) {
-          g.entities.push(makeDrone(droneTypeForWave(g.wave), g.wave, g.diff));
+          g.entities.push(g.mode === 'zombie' ? makeZombie(g.wave, g.diff) : makeDrone(droneTypeForWave(g.wave, g.directorTier), g.wave, g.diff));
           g.waveSpawned += 1;
           g.nextSpawnAt = now + 650;
         }
-        const hostilesAlive = g.entities.some((e) => !e.dead);
+        const hostilesAlive = g.entities.some((e) => !e.dead && e.team === 'hostile');
         if (g.waveSpawned >= g.waveTotal && !hostilesAlive) {
-          const bonus = Math.round((40 + g.wave * 10) * g.diff.mult);
+          if (g.mode === 'bossrush' && g.wave >= 5) {
+            setBanner('BOSS RUSH CLEARED', 'All 5 bosses destroyed!', 2200);
+            endMatch(true, 'You cleared Boss Rush — all 5 bosses destroyed!');
+            return;
+          }
+          const training = g.mode === 'training';
+          const bonus = training ? 0 : Math.round((40 + g.wave * 10) * g.diff.mult * g.research.creditMult);
           g.session.credits += bonus;
-          g.session.xp += 20 + g.wave * 2;
-          setBanner(`WAVE ${g.wave} CLEARED`, `+${bonus} LC bonus`, 2200);
+          g.session.xp += training ? 0 : 20 + g.wave * 2;
+          if (g.mode === 'zombie') g.session.rp += 1; // horde cleared: +1 RP
+          setBanner(`WAVE ${g.wave} CLEARED`, training ? 'Targets reset — keep practicing' : `+${bonus} LC bonus`, 2200);
           g.wavePhase = 'clearing';
           g.clearUntil = now + 2400;
           buzz('kill');
@@ -560,20 +798,60 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
             e.x = rand(14, 86); e.y = rand(16, 58);
             e.blinkAt = now + rand(1800, 2600);
           }
+          if (e.behavior2 === 'blink' && now >= (e.blinkAt2 || 0)) {
+            addFloater(e.x, e.y, '✦', '#e879f9');
+            e.x = rand(14, 86); e.y = rand(16, 58);
+            e.blinkAt2 = now + rand(2200, 3200);
+          }
           if (e.behavior === 'loot') {
             if (Math.random() < 0.02) { e.vx = rand(-14, 14); e.vy = rand(-6, 6); }
           }
         }
         // drone/boss shooting (solo: only at player; also during boss waves)
-        if (!stunned && g.player.alive && now >= e.nextShotAt) {
-          if (e.behavior === 'rapid') {
+        if (!stunned && e.behavior !== 'support' && g.player.alive && now >= e.nextShotAt) {
+          if (e.behavior === 'rapid' || e.behavior2 === 'rapid') {
             enemyShootAtPlayer(e);
+            if (e.behavior2 === 'rapid' && Math.random() < 0.7) enemyShootAtPlayer(e);
             e.nextShotAt = now + e.shotInt * (smoking ? 1.7 : 1);
           } else if (Math.random() < (smoking ? 0.45 : 0.72)) {
             enemyShootAtPlayer(e);
             e.nextShotAt = now + e.shotInt * rand(0.9, 1.3) * (smoking ? 1.6 : 1);
           } else {
             e.nextShotAt = now + 700;
+          }
+        }
+        // Core Defense: raiders also blast the Core while you hold them off.
+        if (!stunned && g.mode === 'core' && g.core?.alive && e.behavior !== 'support' && now >= (e.coreShotAt || 0)) {
+          e.coreShotAt = now + rand(2400, 3600);
+          addTracer(e.x, e.y, 50, 80, '#f87171');
+          damageCore(e.dmg + 4, e.name);
+        }
+        // Support drones repair their most damaged ally.
+        if (e.behavior === 'support' && !stunned && now >= (e.healAt || 0)) {
+          e.healAt = now + 3000;
+          const wounded = g.entities.filter((x) => !x.dead && x.team === 'hostile' && x.id !== e.id && x.hp < x.maxHp)
+            .sort((x, y) => (x.hp / x.maxHp) - (y.hp / y.maxHp))[0];
+          if (wounded) {
+            wounded.hp = Math.min(wounded.maxHp, wounded.hp + 10);
+            addFloater(wounded.x, wounded.y - 6, '+10 REPAIR', '#4ade80');
+          }
+        }
+      } else if (e.kind === 'zombie') {
+        // shamblers walk you down (or onto the Core) and melee at close range
+        if (!stunned) {
+          const tx = g.mode === 'core' ? 50 : STANCE_X[g.player.stance];
+          const ty = g.mode === 'core' ? 78 : 80;
+          const dx = tx - e.x; const dy = ty - e.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          const sp = 7.5 * g.diff.droneSpeed;
+          e.x += (dx / dist) * sp * dt + Math.sin(now / 380 + e.phase) * 4 * dt;
+          e.y += (dy / dist) * sp * dt * 0.7;
+          e.tilt = Math.sin(now / 300 + e.phase) * 10;
+          e.x = clamp(e.x, 3, 97); e.y = clamp(e.y, 8, 84);
+          if (dist < 9 && now >= (e.attackAt || 0)) {
+            e.attackAt = now + 950;
+            if (g.mode === 'core' && g.core?.alive) damageCore(e.dmg + 2, 'Zombie');
+            else if (g.player.alive) damagePlayer(e.dmg, 'Zombie');
           }
         }
       } else if (e.kind === 'bot') {
@@ -602,6 +880,10 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
             if (e.team === 'enemy' && Math.random() < 0.55) targets.push('player');
             else if (foes.length) targets.push(pick(foes));
             if (!targets.length && e.team === 'enemy') targets.push('player');
+          } else if (g.mode === 'coop') {
+            // co-op: ally bots only engage hostiles (drones/zombies/bosses)
+            const foes = g.entities.filter((x) => x.team === 'hostile' && !x.dead);
+            if (foes.length) targets.push(pick(foes));
           } else {
             // ffa: player or another bot
             const others = g.entities.filter((x) => x.kind === 'bot' && !x.dead && x.id !== e.id);
@@ -622,6 +904,11 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
     for (const p of [...g.pending]) {
       if (now < p.at) continue;
       g.pending = g.pending.filter((x) => x !== p);
+      if (p.type === 'burstShot') {
+        const w = g.weapons[p.slot];
+        if (w && w.id === p.weaponId && !g.paused) looseShot(w, now, 1);
+        continue;
+      }
       const attacker = g.entities.find((e) => e.id === p.attackerId);
       const target = g.entities.find((e) => e.id === p.targetId);
       if (!attacker || !target || target.dead) continue;
@@ -653,7 +940,7 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
       r.cy = r.y0 + (r.y1 - r.y0) * p - Math.sin(p * Math.PI) * (r.kind === 'grenade' ? 10 : 2);
       if (p >= 1) {
         g.rockets = g.rockets.filter((x) => x !== r);
-        explode(r.x1, r.y1, r.blast, r.dmg);
+        explode(r.x1, r.y1, r.blast, r.dmg, r.blastStun || 0);
       }
     }
 
@@ -666,9 +953,18 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
       }
     }
 
-    // match timer (ffa/teams)
-    if (g.mode !== 'solo' && now >= g.matchEndsAt) {
+    // match timer (ffa/teams/timeattack/core)
+    if (g.matchEndsAt && now >= g.matchEndsAt) {
       let playerWins = false;
+      if (g.mode === 'timeattack') {
+        const total = g.session.soloKills + g.session.zombieKills;
+        endMatch(total >= 15, total >= 15 ? `Target smashed — ${total} tags in 60 seconds!` : `Time! ${total}/15 tags`);
+        return;
+      }
+      if (g.mode === 'core') {
+        endMatch(!!g.core?.alive, g.core?.alive ? 'The Core survived — defense held!' : 'The Core has fallen');
+        return;
+      }
       if (g.mode === 'ffa') {
         const scores = [{ name: 'you', kills: g.player.kills }, ...(g.allBots || []).map((b) => ({ name: b.name, kills: b.kills || 0 }))];
         scores.sort((a, b) => b.kills - a.kills);
@@ -683,10 +979,28 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
       return;
     }
 
+    // HP regen + shield recharge after 4.5s without damage (Research/Mender/Aegis)
+    if (g.player.alive && now - (g.player.lastDamageAt || 0) > 4500) {
+      if (g.player.shieldMax > 0) g.player.shield = Math.min(g.player.shieldMax, g.player.shield + 9 * dt);
+      if (g.player.regenPerSec > 0) g.player.hp = Math.min(g.player.maxHp, g.player.hp + g.player.regenPerSec * dt);
+    }
+    // Wasp combat drone: zaps the weakest hostile every 4s
+    if (g.droneEquip?.key === 'zap' && g.player.alive && now >= g.droneNextZapAt) {
+      g.droneNextZapAt = now + 4000;
+      const target = g.entities.filter((x) => !x.dead && canPlayerHit(x)).sort((a, b) => a.hp - b.hp)[0];
+      if (target) {
+        addTracer(50, 18, target.x, target.y, '#facc15');
+        damageEntity(target, Math.round(12 * g.research.dmgMult), 'player', { note: 'ZAP' });
+      }
+    }
+    // Game Director (fair spawn adaptation only — never touches hit chance)
+    g.directorTier = directorTierFor(g.session, g.player);
+
     // player respawn
     if (!g.player.alive && g.mode !== 'solo' && now >= g.player.respawnAt) {
       g.player.alive = true;
-      g.player.hp = 100;
+      g.player.hp = g.player.maxHp;
+      g.player.shield = g.player.shieldMax;
       addFeed('Back in the fight!');
     }
 
@@ -701,7 +1015,7 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
     g.overTarget = !!nearestAt(ap.x, ap.y);
   };
 
-  const explode = (x, y, blastPct, dmg) => {
+  const explode = (x, y, blastPct, dmg, stunMs = 0) => {
     const now = Date.now();
     g.shakeUntil = now + 260;
     if (!settings.reducedFlash) g.flashOverlayUntil = Math.max(g.flashOverlayUntil, now + 180);
@@ -712,8 +1026,9 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
       const dxPct = Math.abs(e.x - x);
       if (dxPct <= blastPct) {
         const falloff = 1 - (dxPct / blastPct) * 0.5;
-        if (g.mode === 'teams' && e.team === 'ally') continue;
+        if (e.team === 'ally') continue; // friendly fire off (Teams + co-op)
         damageEntity(e, dmg * falloff, 'player');
+        if (stunMs) e.stunUntil = Math.max(e.stunUntil || 0, now + stunMs);
         g.session.hits += 1;
       }
     }
@@ -777,10 +1092,10 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
   const shiftTimes = (delta) => {
     const adj = (obj, key) => { if (obj && typeof obj[key] === 'number') obj[key] += delta; };
     adj(g, 'matchEndsAt'); adj(g, 'nextSpawnAt'); adj(g, 'clearUntil'); adj(g, 'smokeUntil'); adj(g, 'flashOverlayUntil');
-    adj(g.player, 'respawnAt'); adj(g.player, 'flashUntil');
-    for (const s of ['primary', 'secondary']) { adj(g.weapons[s], 'reloadUntil'); adj(g.weapons[s], 'lastShotAt'); }
+    adj(g.player, 'respawnAt'); adj(g.player, 'flashUntil'); adj(g.player, 'lastDamageAt'); adj(g, 'droneNextZapAt');
+    for (const s of ['primary', 'secondary']) { adj(g.weapons[s], 'reloadUntil'); adj(g.weapons[s], 'lastShotAt'); adj(g.weapons[s], 'burstNextAt'); adj(g.weapons[s], 'chargeStartedAt'); }
     for (const e of g.entities.concat(g.allBots || [])) {
-      ['nextShotAt', 'flashUntil', 'stunUntil', 'movePauseUntil', 'blinkAt', 'respawnAt'].forEach((k) => adj(e, k));
+      ['nextShotAt', 'flashUntil', 'stunUntil', 'movePauseUntil', 'blinkAt', 'blinkAt2', 'healAt', 'attackAt', 'coreShotAt', 'respawnAt'].forEach((k) => adj(e, k));
     }
     for (const p of g.pending) adj(p, 'at');
     for (const r of g.rockets) adj(r, 't0');
@@ -834,7 +1149,7 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
   const reloadPct = activeWeapon.reloadUntil > now
     ? 1 - (activeWeapon.reloadUntil - now) / (activeWeapon.stats.reload * 1000)
     : 0;
-  const timeLeft = g.mode === 'solo' ? null : Math.max(0, Math.ceil((g.matchEndsAt - now) / 1000));
+  const timeLeft = g.matchEndsAt ? Math.max(0, Math.ceil((g.matchEndsAt - now) / 1000)) : null;
   const mmss = timeLeft == null ? '' : `${Math.floor(timeLeft / 60)}:${String(timeLeft % 60).padStart(2, '0')}`;
   const allyScore = g.mode === 'teams'
     ? g.player.kills + (g.allBots || []).filter((b) => b.team === 'ally').reduce((s, b) => s + (b.kills || 0), 0)
@@ -854,10 +1169,10 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
         <CameraView style={StyleSheet.absoluteFill} facing="back" />
       ) : (
         <View style={StyleSheet.absoluteFill}>
-          <View style={styles.simWall} />
-          <View style={styles.simFloor} />
-          <View style={styles.simPanel} />
-          <View style={[styles.simPanel, { right: 40, top: 120, width: 80 }]} />
+          <View style={[styles.simWall, { backgroundColor: arenaTheme.wall }]} />
+          <View style={[styles.simFloor, { backgroundColor: arenaTheme.floor, borderTopColor: arenaTheme.accent }]} />
+          <View style={[styles.simPanel, { borderColor: arenaTheme.accent }]} />
+          <View style={[styles.simPanel, { right: 40, top: 120, width: 80, borderColor: arenaTheme.accent }]} />
           <Text style={styles.simLabel}>
             {cameraPerm && !cameraPerm.granted ? 'Simulated arena — camera is off' : 'Simulated arena'}
           </Text>
@@ -927,9 +1242,12 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
       <View style={styles.hudTop}>
         <View style={styles.hudLeft}>
           <View style={styles.hpTrack}>
-            <View style={[styles.hpFill, { width: `${Math.max(0, (g.player.hp / 100) * 100)}%`, backgroundColor: g.player.hp > 35 ? '#4ade80' : '#ef4444' }]} />
+            <View style={[styles.hpFill, { width: `${Math.max(0, (g.player.hp / g.player.maxHp) * 100)}%`, backgroundColor: g.player.hp > 35 ? '#4ade80' : '#ef4444' }]} />
           </View>
-          <Text style={styles.hpText}>HP {Math.ceil(g.player.hp)}</Text>
+          <Text style={styles.hpText}>HP {Math.ceil(g.player.hp)}{g.player.shieldMax > 0 ? ` · 🛡 ${Math.ceil(g.player.shield)}/${g.player.shieldMax}` : ''}</Text>
+          {g.player.shieldMax > 0 && (
+            <View style={styles.hpTrack}><View style={[styles.hpFill, { width: `${Math.max(0, Math.min(100, (g.player.shield / g.player.shieldMax) * 100))}%`, backgroundColor: '#38bdf8' }]} /></View>
+          )}
           <View style={styles.stanceRow}>
             <TouchableOpacity style={[styles.stanceBtn, g.player.stance === 0 && styles.stanceOn]} onPress={() => { g.player.stance = 0; }}><Text style={styles.stanceTxt}>◀</Text></TouchableOpacity>
             <TouchableOpacity style={[styles.stanceBtn, g.player.stance === 1 && styles.stanceOn]} onPress={() => { g.player.stance = 1; }}><Text style={{ color: '#fff', fontSize: 12 }}>●</Text></TouchableOpacity>
@@ -938,10 +1256,13 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
         </View>
 
         <View style={styles.hudCenter}>
-          {g.mode === 'solo' ? (
+          {SOLO_WAVE_MODES.includes(g.mode) ? (
             <>
-              <Text style={styles.hudBig}>WAVE {g.wave}</Text>
-              <Text style={styles.hudSmall}>{g.entities.length} hostiles · +{g.session.credits} LC</Text>
+              <Text style={styles.hudBig}>{g.mode === 'bossrush' ? `BOSS ${g.wave}/5` : `WAVE ${g.wave}`}</Text>
+              <Text style={styles.hudSmall}>
+                {g.mode === 'core' && g.core ? `⬢ CORE ${Math.max(0, Math.ceil(g.core.hp))}/${g.core.maxHp} · ` : ''}
+                {g.mode === 'training' ? 'Training — no rewards · respawns on' : `${g.entities.length} hostiles · +${g.session.credits} LC`}
+              </Text>
             </>
           ) : (
             <>
@@ -957,6 +1278,14 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
 
         <TouchableOpacity style={styles.pauseBtn} onPress={pauseGame}><Text style={{ color: '#fff', fontWeight: '900', fontSize: 16 }}>❚❚</Text></TouchableOpacity>
       </View>
+
+      {/* diffused core (Core Defense mode) */}
+      {g.core && (
+        <View style={styles.coreWrap} pointerEvents="none">
+          <Text style={styles.coreTxt}>⬢ CORE</Text>
+          <View style={styles.coreTrack}><View style={[styles.coreFill, { width: `${Math.max(0, (g.core.hp / g.core.maxHp) * 100)}%` }]} /></View>
+        </View>
+      )}
 
       {/* boss bar */}
       {boss && (
@@ -991,10 +1320,17 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
       )}
 
       {/* dead / respawn */}
-      {!g.player.alive && g.mode !== 'solo' && (
+      {!g.player.alive && !g.ended && (
         <View style={styles.deadOverlay} pointerEvents="none">
           <Text style={styles.deadTitle}>TAGGED OUT</Text>
           <Text style={styles.deadSub}>Respawn in {Math.max(0, Math.ceil((g.player.respawnAt - now) / 1000))}s…</Text>
+        </View>
+      )}
+
+      {/* charge meter (charged weapons) */}
+      {activeWeapon.stats.charge > 0 && !!activeWeapon.chargeStartedAt && (
+        <View style={styles.chargeWrap} pointerEvents="none">
+          <Text style={styles.chargeTxt}>{Math.round(clamp((now - activeWeapon.chargeStartedAt) / (activeWeapon.stats.charge * 1000), 0, 1) * 100)}% CHARGED</Text>
         </View>
       )}
 
@@ -1033,14 +1369,16 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
                 onPress={() => swapWeapon(slot)}
               >
                 <Text style={styles.weaponBtnTxt}>
-                  {i + 1} {def.icon} {def.name.split(' ')[0]} · {w.reloadUntil > now ? '…' : `${w.ammo}/${w.stats.mag}`}
+                  {i + 1} {def.icon} {def.name.split(' ')[0]} · {w.stats.energy ? `${Math.floor(w.ammo)}⚡` : w.reloadUntil > now ? '…' : `${Math.floor(w.ammo)}/${w.stats.mag}`}
                 </Text>
               </TouchableOpacity>
             );
           })}
-          <TouchableOpacity style={styles.reloadBtn} onPress={() => startReload(g.activeSlot)}>
-            <Text style={styles.reloadTxt}>↻ RELOAD</Text>
-          </TouchableOpacity>
+          {!activeWeapon.stats.energy && (
+            <TouchableOpacity style={styles.reloadBtn} onPress={() => startReload(g.activeSlot)}>
+              <Text style={styles.reloadTxt}>↻ RELOAD</Text>
+            </TouchableOpacity>
+          )}
           {/* tacticals */}
           <View style={styles.tacRow}>
             {(setup.tacticals || []).map((tid) => {
@@ -1068,12 +1406,17 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
           >
             <Text style={styles.aimTxt}>AIM</Text>
           </TouchableOpacity>
+          {activeWeapon.stats.multiMode && (
+            <TouchableOpacity style={styles.modeBtn} onPress={() => cycleFireMode(g.activeSlot)}>
+              <Text style={styles.modeTxt}>MODE {(activeWeapon.fireMode || 'auto').toUpperCase()}</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             style={styles.fireBtn}
-            onPressIn={() => { g.firing = true; if (!activeWeapon.stats.auto) fire(); }}
-            onPressOut={() => { g.firing = false; }}
+            onPressIn={() => { g.firing = true; fire(); }}
+            onPressOut={() => { g.firing = false; releaseCharge(); }}
           >
-            <Text style={styles.fireTxt}>FIRE</Text>
+            <Text style={styles.fireTxt}>{activeWeapon.stats.charge > 0 ? 'CHARGE' : 'FIRE'}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -1163,6 +1506,14 @@ const styles = StyleSheet.create({
   hudBig: { color: '#fff', fontSize: 22, fontWeight: '900', textShadowColor: '#000', textShadowRadius: 6, letterSpacing: 1 },
   hudSmall: { color: '#d8b4fe', fontSize: 12.5, fontWeight: '800', textShadowColor: '#000', textShadowRadius: 4 },
   pauseBtn: { width: 42, height: 42, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.55)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)', alignItems: 'center', justifyContent: 'center' },
+  coreWrap: { position: 'absolute', bottom: 132, alignSelf: 'center', alignItems: 'center', width: 170 },
+  coreTxt: { color: '#7dd3fc', fontSize: 13, fontWeight: '900', textShadowColor: '#000', textShadowRadius: 4, marginBottom: 3 },
+  coreTrack: { width: '100%', height: 10, borderRadius: 6, backgroundColor: 'rgba(0,0,0,0.6)', overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(56,189,248,0.5)' },
+  coreFill: { height: '100%', backgroundColor: '#38bdf8' },
+  chargeWrap: { position: 'absolute', bottom: 276, alignSelf: 'center' },
+  chargeTxt: { color: '#fbbf24', fontSize: 13, fontWeight: '900', textShadowColor: '#000', textShadowRadius: 5 },
+  modeBtn: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: 'rgba(52,211,153,0.25)', borderWidth: 1, borderColor: '#34d399' },
+  modeTxt: { color: '#6ee7b7', fontSize: 12, fontWeight: '900' },
   bossBarWrap: { position: 'absolute', top: 118, left: 30, right: 30, alignItems: 'center' },
   bossName: { color: '#fff', fontWeight: '900', fontSize: 15, textShadowColor: '#000', textShadowRadius: 5, marginBottom: 4, textAlign: 'center' },
   bossTrack: { width: '100%', height: 12, borderRadius: 8, backgroundColor: 'rgba(0,0,0,0.6)', overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.4)' },

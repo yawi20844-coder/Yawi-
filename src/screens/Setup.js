@@ -20,6 +20,41 @@ const MODE_INFO = {
     desc: 'You + 2 ally bots vs 3 enemy bots. Ally bots fight beside you and can score for the team. First team to 15 eliminations, or higher at time, wins.',
     players: '6 players (3v3)',
   },
+  coop: {
+    title: 'Co-op — Squad vs the Swarm',
+    desc: 'You + 2 ally bots against escalating drone waves (boss every 5 waves). Tagged-out fighters respawn after 3s — the swarm never stops, so co-op runs end when you choose. Friendly fire off.',
+    players: '3 players (you + 2 ally bots)',
+  },
+  zombie: {
+    title: 'Zombie Horde',
+    desc: 'Shamblers rise from the edges and walk you down. Headshots (top of the head) deal double damage. Survive the waves — a corrupted boss lumbers in every 5 waves. Wave clears pay bonus RP.',
+    players: '1 player',
+  },
+  core: {
+    title: 'Core Defense',
+    desc: 'A virtual Core (300 HP) sits in your arena. Drone raiders and zombies attack it directly — defend it for 90 seconds. If the Core falls (or you are tagged out), the run ends.',
+    players: '1 player',
+  },
+  bossrush: {
+    title: 'Boss Rush',
+    desc: 'Five bosses back-to-back, each with two escort drones. Destroy all five to clear Boss Rush. Every boss pays a Supply Drop, +2 RP and +2 Components.',
+    players: '1 player',
+  },
+  timeattack: {
+    title: 'Time Attack — 60 Seconds',
+    desc: 'One minute, endless drones. Tag 15+ to win. Pure speed — bring a high-rate weapon and keep moving your aim, not your body.',
+    players: '1 player',
+  },
+  training: {
+    title: 'Training Room',
+    desc: 'Endless practice targets with unlimited respawns. No credits, XP or drops — just reps. Perfect for testing burst/charge/energy weapons and new components.',
+    players: '1 player',
+  },
+  campaign: {
+    title: 'Campaign Mission',
+    desc: 'Story operations with sequential objectives and real rewards (credits, Research Points, Components).',
+    players: '1 player',
+  },
 };
 
 export default function Setup({ profile, onUpdate, mode, onStart, back, go }) {
@@ -75,7 +110,7 @@ export default function Setup({ profile, onUpdate, mode, onStart, back, go }) {
           value={fairRules}
           onChange={setFairRules}
           label="Base Stats — Fair Play"
-          desc="OFF: your purchased attachments count. ON: everyone (including bots) uses base gun stats, so a new player is never outgunned by upgrades."
+          desc="OFF: your attachments, Weapon Lab components, mastery and research count. ON: everyone (including bots) uses base gun stats, so a new player is never outgunned by upgrades."
         />
       </Card>
 

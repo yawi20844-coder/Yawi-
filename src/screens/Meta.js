@@ -12,8 +12,8 @@ export function StatsScreen({ profile, back }) {
   const s = profile.stats;
   const rank = rankForXp(profile.xp);
   const accuracy = s.shotsFired > 0 ? Math.min(100, Math.round((s.shotsHit / Math.max(1, s.shotsFired)) * 100)) : 0;
-  const unlocked = ACHIEVEMENTS.filter((a) => a.test(s));
-  const totalEliminations = s.soloKills + s.botKills;
+  const unlocked = ACHIEVEMENTS.filter((a) => a.test(s, profile));
+  const totalEliminations = s.soloKills + s.botKills + (s.zombieKills || 0);
 
   return (
     <Screen>
@@ -38,6 +38,11 @@ export function StatsScreen({ profile, back }) {
           <StatCell label="Bosses" value={s.bossKills} color="#fb923c" />
         </View>
         <View style={styles.statRow}>
+          <StatCell label="Zombies" value={s.zombieKills || 0} color="#65a30d" />
+          <StatCell label="Research pts" value={`${profile.researchPoints || 0} RP`} color={C.cyan} />
+          <StatCell label="Components" value={profile.components || 0} color={C.pink} />
+        </View>
+        <View style={styles.statRow}>
           <StatCell label="Best wave" value={s.bestWave} color={C.cyan} />
           <StatCell label="Accuracy" value={`${accuracy}%`} color={accuracy >= 50 ? C.green : C.text} />
           <StatCell label="Credits earned" value={s.creditsEarned.toLocaleString()} color={C.amber} />
@@ -49,7 +54,7 @@ export function StatsScreen({ profile, back }) {
 
       <SectionTitle>Achievements ({unlocked.length}/{ACHIEVEMENTS.length})</SectionTitle>
       {ACHIEVEMENTS.map((a) => {
-        const got = a.test(s);
+        const got = a.test(s, profile);
         return (
           <Card key={a.id} style={[styles.achCard, !got && styles.achLocked]}>
             <Text style={styles.achName}>{got ? '🏆' : '○'} {a.name}</Text>
@@ -168,9 +173,14 @@ export function HowToScreen({ back }) {
         ['3 · Fire', 'Tap or hold FIRE. Watch ammo, reload with ↻, and mind the heat bar on auto weapons — overheat and you cannot fire until it cools. Swap guns with the 1 / 2 buttons.'],
         ['4 · Dodge', 'Enemy orbs travel toward the stance (◀ ● ▶) you were standing in when they fired. Change stance before impact to dodge. Smoke makes enemies slower and far less accurate.'],
         ['5 · Tacticals', 'Frag Grenade blasts a cluster at your crosshair. Flashbang stuns all hostiles for 3s. Smoke Screen covers you for 8s. Equip any 2 before a match.'],
-        ['6 · Modes', 'Solo: survive drone waves, boss every 5 waves. Free For All (vs bots): first to 10 eliminations, or top score at 3:00. Teams 3v3 (vs bots): ally bots fight beside you, first team to 15.'],
-        ['7 · Earn & upgrade', 'Eliminations, wave clears, bosses, wins and the Daily Mission pay LC credits + XP. Spend LC in the Gunsmith on guns and attachments — attachments change real stats. Base Stats (Fair) rules turn them off for everyone.'],
-        ['8 · Supply Drops', 'Bosses and wins drop crates (max 10/day). Odds are shown before opening: Common 60% · Rare 25% · Epic 11% · Legendary 4%. Dupes become credits.'],
+        ['6 · Modes', 'Solo: survive drone waves, boss every 5 waves. Co-op: ally bots fight beside you (if you fall, the run ends). Zombie Horde: headshots deal ×2. Core Defense: protect the 300 HP Core for 90s. Boss Rush: 5 bosses back-to-back. Time Attack: 15+ tags in 60s. Training: endless no-reward practice. Free For All & Teams 3v3 are vs bots (first to 10 / 15).'],
+        ['7 · Earn & upgrade', 'Eliminations, wave clears, bosses, wins and the Daily Mission pay LC credits + XP. Spend LC in the Armory on guns and attachments. Bosses also pay +2 Research Points and +2 Components; zombie wave clears pay +1 RP. Fair (Base Stats) rules turn upgrades off for everyone.'],
+        ['8 · Supply Drops', 'Bosses and wins drop crates (max 10/day). Odds are shown before opening: Common 60% · Rare 25% · Epic 11% · Legendary 4%. Dupes become credits. Drops can also pay Components for the Weapon Lab.'],
+        ['9 · Weapon Lab & blueprints', '18 weapons at launch (155 long-term target). Each build has 10 component slots with fits/conflicts — e.g. Cryo Cooling clashes with the Overclocked Processor. Craft parts with credits + Components, stack them with your 2 attachments, and save the whole build as a reusable blueprint.'],
+        ['10 · Research, drones & HQ', 'Spend RP in the Research Lab on permanent passives (damage, crits, HP, regen, shield, salvage…). Buy one support drone in the Hangar: Scout marks targets (+damage/hitbox), Wasp zaps the weakest hostile, Mender repairs you, Aegis adds a recharging shield. The Command Center ties the HQ rooms together; the Trophy Room tracks your 10 bosses.'],
+        ['11 · Special weapons', 'Hold CHARGE and release to loose charged shots (Rail Pistol pierces a line). Burst weapons fire 3 rounds per tap. Energy weapons run on regenerating cells — no reloads. The Arcweaver X9 cycles AUTO/BURST/SEMI with its MODE button, and blast weapons like the Gravity Cannon stun what they hit.'],
+
+
       ].map(([title, body]) => (
         <Card key={title}>
           <Text style={styles.howTitle}>{title}</Text>
