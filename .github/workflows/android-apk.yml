@@ -32,12 +32,14 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Set up Android SDK (API 35 for Expo SDK 52 / RN 0.76)
-        uses: android-actions/setup-android@v3
-      - name: Install SDK packages
+      # GitHub's ubuntu runners ship the Android SDK at $ANDROID_HOME;
+      # just add the API-35 platform/build-tools that Expo SDK 52 needs.
+      - name: Install Android SDK packages (API 35)
         run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          SDKM="$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")"
+          echo "sdkmanager: $SDKM"
+          yes | "$SDKM" --licenses || true
+          "$SDKM" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
       - name: Install JS dependencies
         run: npm ci
