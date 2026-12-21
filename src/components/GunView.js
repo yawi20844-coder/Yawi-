@@ -5,7 +5,7 @@ import { WEAPONS } from '../data/game.js';
 // Stylised first-person blaster drawn from Views (no image assets needed).
 // `kick` = 0..1 recoil impulse, `tintColor` from equipped tint,
 // `aimed` tightens the stance (AIM button held).
-export default function GunView({ weaponId, tintColor, kick = 0, aimed = false }) {
+function GunView({ weaponId, tintColor, kick = 0, aimed = false }) {
   const w = WEAPONS.find((x) => x.id === weaponId) || WEAPONS[0];
   const body = tintColor || w.color;
   const barrelLen = w.id === 'rpg' ? 150 : w.id === 'scatter' ? 120 : w.id === 'squall' ? 110 : 130;
@@ -39,6 +39,12 @@ export default function GunView({ weaponId, tintColor, kick = 0, aimed = false }
     </View>
   );
 }
+
+// Re-rendered with the HUD every tick; only repaint when the visible
+// state actually changes (kick bucketed to 1/16 steps of recoil).
+export default React.memo(GunView, (p, n) =>
+  p.weaponId === n.weaponId && p.tintColor === n.tintColor && p.aimed === n.aimed &&
+  Math.round((p.kick || 0) * 16) === Math.round((n.kick || 0) * 16));
 
 const styles = StyleSheet.create({
   wrap: { width: 280, height: 110, alignItems: 'center' },

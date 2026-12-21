@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { C } from '../theme.js';
 import {
-  Screen, Card, PrimaryButton, GhostButton, SectionTitle, Toggle, StatCell, creditsText, Bar,
+  Screen, Card, PrimaryButton, GhostButton, SectionTitle, Toggle, StatCell, creditsText, Bar, Chip,
 } from '../components/ui.js';
 import { rankForXp, WEAPONS } from '../data/game.js';
 import { ACHIEVEMENTS } from '../lib/profile.js';
@@ -145,6 +145,27 @@ export function SettingsScreen({ profile, onUpdate, back, onReset }) {
       </Card>
 
       <Card>
+        <Text style={styles.groupTitle}>Graphics & Performance</Text>
+        <View style={styles.chipRow2}>
+          {[['high', 'High'], ['medium', 'Medium'], ['low', 'Low']].map(([id, label]) => (
+            <Chip key={id} label={label} active={(s.graphicsPreset || 'high') === id} onPress={() => set({ graphicsPreset: id })} />
+          ))}
+        </View>
+        <Text style={styles.mutedSmall}>
+          High: full-rate simulation + full effects. Medium: slightly lower update rate, fewer effects.
+          Low: lowest update rate, minimal effects, no screen shake — best for older phones and battery saving.
+          Applies next match. If a device still struggles mid-match, effects step down automatically
+          (announced in the killfeed) — gameplay, damage and hit chances never change.
+        </Text>
+        <Toggle
+          value={s.showFpsCounter}
+          onChange={(v) => set({ showFpsCounter: v })}
+          label="Show FPS counter"
+          desc="Live frames-per-second + active effects level, top-right in matches. Handy for checking the Graphics preset on your device."
+        />
+      </Card>
+
+      <Card>
         <Text style={styles.groupTitle}>Danger Zone</Text>
         <Text style={styles.mutedSmall}>
           Resetting erases your callsign, credits, unlocks, rank XP, stats and settings on this device. This cannot be undone.
@@ -206,6 +227,7 @@ export function HowToScreen({ back }) {
 
 const styles = StyleSheet.create({
   backBtn: { alignSelf: 'flex-start', marginBottom: 8, paddingVertical: 8 },
+  chipRow2: { flexDirection: 'row', flexWrap: 'wrap', gap: 2, marginBottom: 8 },
   callsignLine: { color: C.text, fontSize: 17, fontWeight: '900', marginBottom: 10 },
   mutedSmall: { color: C.muted, fontSize: 13, marginTop: 8, lineHeight: 18 },
   statRow: { flexDirection: 'row', marginVertical: 4 },

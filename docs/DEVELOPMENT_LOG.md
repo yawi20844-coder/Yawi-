@@ -93,10 +93,40 @@ class 2, not class 1.
   local bots and are labelled as such in-game.
 - THE TWINS boss is one rapid-fire body ("focus" flavour), not two bodies
   sharing a pool yet — two-body version is planned.
-- `graphicsPreset` setting exists in the profile but has no UI/engine
-  effect yet (planned; not exposed as a fake toggle).
+- `graphicsPreset`/`showFpsCounter` were dead settings in the previous
+  build — **fixed in the performance pass above** (wired + Settings UI).
 - Boss HP scaling is a first-pass formula; needs device balance passes.
 - iOS build not exported in this phase (Android-first per spec).
+
+## 2026-12-21 (later) — Lag/performance pass ("fix lag, no fake fixes")
+
+User report: lag. Audit found the real hot spots; all fixes below are
+functional, and two previously-dead settings (`graphicsPreset`,
+`showFpsCounter`) are now wired to real behaviour instead of being
+decorative (they were class 4/planned; reclassified in ROADMAP).
+
+- **Paused game no longer renders**: the 25 fps loop used to `setTick`
+  (full-tree re-render) even behind the pause overlay. Loop now skips sim
+  *and* render while paused; pause/resume force their own render.
+- **Graphics presets are real** (Settings → Graphics & Performance):
+  High = 40 ms tick/full fx, Medium = 50 ms/reduced fx caps, Low = 65 ms/
+  minimal fx/no shake. Simulation uses **real clamped dt**, so lower
+  cadence never becomes slow motion.
+- **Adaptive quality**: sustained tick overrun (>20 ms EMA) or sustained
+  late frames steps effects down one level mid-match (killfeed announces
+  it). Gameplay, spawns and hit chances are never altered.
+- **Haptics throttled** to one burst per 85 ms (was unthrottled for
+  hit/heavy/kill — pellet storms machine-gunned the motor).
+- **Memoized hot HUD pieces**: weapon-slot buttons, tactical buttons,
+  floating damage text, tracer lines and the gun view now skip re-renders
+  when their displayed values are unchanged.
+- Heat/movement loops iterate the live entity array (no per-tick copy).
+- **FPS counter wired**: Settings toggle shows live FPS + active FX level
+  in-match, so preset effects are measurable on your own device.
+
+Verification: `npx expo export --platform android` passes (1.86 MB);
+Node data/profile unit suites still pass. On-device before/after FPS
+(High vs Low) is the remaining manual check — enable "Show FPS counter".
 
 ## Earlier history (pre-INFINITY)
 

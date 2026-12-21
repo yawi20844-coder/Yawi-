@@ -19,6 +19,17 @@ const MATCH_SECONDS = 180;
 const FFA_LIMIT = 10;
 const TEAM_LIMIT = 15;
 
+// Graphics presets (Settings) — REAL quality scaling, not cosmetic:
+// simulation/render cadence, effects caps and screen shake. fxLevel can
+// also auto-degrade one step mid-match if the device keeps overrunning
+// (see adaptive block in tick()); gameplay/hit-chance never change.
+const FX_LEVELS = [
+  { tickMs: 40, floaters: 14, tracers: 10, shake: true },  // 0 high  (~25 fps)
+  { tickMs: 50, floaters: 9, tracers: 6, shake: true },    // 1 medium (~20 fps)
+  { tickMs: 65, floaters: 5, tracers: 4, shake: false },   // 2 low   (~15 fps)
+];
+const PRESET_RANK = { high: 0, medium: 1, low: 2 };
+
 let uidCounter = 1;
 const uid = () => uidCounter++;
 
@@ -194,6 +205,26 @@ function initGame(profile, setup) {
   };
 }
 
+// Memoized HUD pieces: the screen re-renders every tick, but these only
+// change on shots/pickups. Comparators key on the displayed values; the
+// onPress closures operate on the stable game-state object, so a skipped
+// render never leaves a stale handler behind.
+const WeaponSlotBtn = React.memo(({ label, active, onPress }) => (
+  <TouchableOpacity style={[styles.weaponBtn, active && styles.weaponBtnOn]} onPress={onPress}>
+    <Text style={styles.weaponBtnTxt}>{label}</Text>
+  </TouchableOpacity>
+), (p, n) => p.label === n.label && p.active === n.active);
+
+const TacBtn = React.memo(({ icon, count, onPress }) => (
+  <TouchableOpacity style={[styles.tacBtn, count <= 0 && styles.tacBtnEmpty]} onPress={onPress}>
+    <Text style={styles.tacTxt}>{icon} ×{count}</Text>
+  </TouchableOpacity>
+), (p, n) => p.icon === n.icon && p.count === n.count);
+
+const FloaterTxt = React.memo(({ f }) => (
+  <Text style={[styles.floater, { left: `${f.x}%`, top: `${f.y}%`, color: f.color }]}>{f.text}</Text>
+), (p, n) => p.f === n.f);
+
 export default function Game({ profile, setup, onEnd, onQuit }) {
   const G = useRef(null);
   if (!G.current) G.current = initGame(profile, setup);
@@ -203,6 +234,10 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
   const [cameraPerm, requestCameraPerm] = useCameraPermissions();
   const settings = profile.settings;
   const tint = TINTS.find((t) => t.id === profile.equippedTint) || TINTS[0];
+  const fxRank0 = PRESET_RANK[settings.graphicsPreset] ?? 0;
+  if (g.fxLevel == null) g.fxLevel = fxRank0;
+  const fx = () => FX_LEVELS[g.fxLevel] || FX_LEVELS[0];
+  const tickMs0 = FX_LEVELS[fxRank0].tickMs;
   const arenaTheme = ARENA_THEMES.find((t) => t.id === profile.equippedTheme) || ARENA_THEMES[0];
   const useCamera = settings.cameraDefault && cameraPerm?.granted;
 
@@ -213,13 +248,16 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
 
   const buzz = (kind) => {
     if (!settings.haptics) return;
+    // One motor burst per 85ms max: pellet/floater storms otherwise queue
+    // dozens of vibration calls per second and add jank on weak devices.
+    const t = Date.now();
+    if (t - g.lastHapticAt < 85) return;
+    g.lastHapticAt = t;
     try {
       if (kind === 'heavy') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
       else if (kind === 'hit') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-      else if (kind === 'light') {
-        const t = Date.now();
-        if (t - g.lastHapticAt > 140) { g.lastHapticAt = t; Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); }
-      } else if (kind === 'kill') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      else if (kind === 'light') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      else if (kind === 'kill') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     } catch { /* haptics unavailable */ }
   };
 
@@ -279,11 +317,13 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
   /* ---------------- fx helpers ---------------- */
   const addFloater = (x, y, text, color) => {
     g.floaters.push({ id: uid(), x, y, text, color: color || '#fff', until: Date.now() + 800 });
-    if (g.floaters.length > 14) g.floaters.splice(0, g.floaters.length - 14);
+    const cap = fx().floaters;
+    if (g.floaters.length > cap) g.floaters.splice(0, g.floaters.length - cap);
   };
   const addTracer = (x1, y1, x2, y2, color) => {
     g.tracers.push({ id: uid(), x1, y1, x2, y2, color: color || tint.color, until: Date.now() + 75 });
-    if (g.tracers.length > 10) g.tracers.splice(0, g.tracers.length - 10);
+    const cap = fx().tracers;
+    if (g.tracers.length > cap) g.tracers.splice(0, g.tracers.length - cap);
   };
   const addFeed = (text) => {
     g.feed.unshift({ id: uid(), text, until: Date.now() + 3800 });
@@ -387,7 +427,7 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
     g.player.hp -= remaining;
     g.player.lastDamageAt = now;
     g.player.flashUntil = now + 280;
-    g.shakeUntil = now + 220;
+    if (fx().shake) g.shakeUntil = now + 220;
     buzz('heavy');
     if (g.player.hp <= 0) {
       g.player.hp = 0;
@@ -725,8 +765,12 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
   /* ---------------- game tick ---------------- */
   const tick = () => {
     if (g.paused || g.ended) return;
-    const now = Date.now();
-    const dt = 0.04;
+    const tickStart = Date.now();
+    const now = tickStart;
+    // Real elapsed dt (clamped): Graphics presets lower the cadence to
+    // 50/65ms without turning the game into slow motion.
+    const dt = clamp((now - (g._lastTickAt || now)) / 1000, 0.008, 0.08);
+    g._lastTickAt = now;
 
     // weapons: reload completion + heat cooling
     for (const slot of ['primary', 'secondary']) {
@@ -778,9 +822,10 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
       }
     }
 
-    // entities movement + behaviours
+    // entities movement + behaviours (iterate live array — kills/spawns
+    // during the loop reassign/push `g.entities`, the iterator stays safe)
     const smoking = now < g.smokeUntil;
-    for (const e of [...g.entities]) {
+    for (const e of g.entities) {
       if (e.dead) continue;
       const stunned = now < (e.stunUntil || 0);
       if (e.kind === 'drone' || e.kind === 'boss') {
@@ -1013,11 +1058,25 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
     // laser-sight target detection (for crosshair colour)
     const ap = aimPoint(now);
     g.overTarget = !!nearestAt(ap.x, ap.y);
+
+    // Adaptive quality: if tick() itself keeps overrunning its budget,
+    // shed effects one step (caps/shake only). Gameplay values, spawn
+    // rates and hit chances are never touched by this.
+    const took = Date.now() - tickStart;
+    g._tickEma = (g._tickEma || took) * 0.92 + took * 0.08;
+    if (g._tickEma > 20) g._slowFrames = (g._slowFrames || 0) + 1;
+    else g._slowFrames = 0;
+    if (g._slowFrames > 45 && (g.fxLevel || 0) < 2) {
+      g.fxLevel = (g.fxLevel || 0) + 1;
+      g._slowFrames = 0;
+      g._tickEma = 0;
+      addFeed('⚙ Performance mode adjusted — fewer effects (Settings → Graphics)');
+    }
   };
 
   const explode = (x, y, blastPct, dmg, stunMs = 0) => {
     const now = Date.now();
-    g.shakeUntil = now + 260;
+    if (fx().shake) g.shakeUntil = now + 260;
     if (!settings.reducedFlash) g.flashOverlayUntil = Math.max(g.flashOverlayUntil, now + 180);
     addFloater(x, y - 4, '💥', '#fb923c');
     const { w } = arenaSize.current;
@@ -1048,10 +1107,27 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
 
   /* ---------------- loop + sensors ---------------- */
   useEffect(() => {
+    let lastFire = Date.now();
+    let lateStreak = 0;
     const iv = setInterval(() => {
+      const gg = G.current;
+      const t = Date.now();
+      const gap = Math.max(1, t - lastFire);
+      lastFire = t;
+      if (gg) gg.fpsEma = (gg.fpsEma || 1000 / tickMs0) * 0.9 + Math.min(60, 1000 / gap) * 0.1;
+      // Paused: no simulation AND no 25fps re-render behind the overlay
+      // (pauseGame/resumeGame force the renders they need).
+      if (!gg || gg.paused || gg.ended) return;
+      // Sustained late frames = device saturated (render queue backed up):
+      // degrade effects one step. Cadence stays — speeds use real dt.
+      if (gap > tickMs0 * 1.9) lateStreak += 1; else lateStreak = 0;
+      if (lateStreak > 40 && (gg.fxLevel || 0) < 2) {
+        gg.fxLevel = (gg.fxLevel || 0) + 1;
+        lateStreak = 0;
+      }
       tick();
-      setTick((t) => t + 1);
-    }, 40);
+      setTick((v) => v + 1);
+    }, tickMs0);
     return () => clearInterval(iv);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1109,12 +1185,15 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
     g.paused = true;
     g.pauseAt = Date.now();
     g.firing = false;
+    setTick((v) => v + 1); // loop skips rendering while paused; show overlay now
   };
   const resumeGame = () => {
     if (!g.paused) return;
     const delta = Date.now() - g.pauseAt;
     shiftTimes(delta);
     g.paused = false;
+    g._lastTickAt = Date.now(); // avoid a giant first dt after the pause
+    setTick((v) => v + 1);
   };
   const restartGame = () => {
     // Mutate the SAME state object so the running interval (which captured
@@ -1204,7 +1283,7 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
         {g.tracers.map((t) => <TracerLine key={t.id} t={t} size={arenaSize.current} />)}
         {/* floaters */}
         {g.floaters.map((f) => (
-          <Text key={f.id} style={[styles.floater, { left: `${f.x}%`, top: `${f.y}%`, color: f.color }]}>{f.text}</Text>
+          <FloaterTxt key={f.id} f={f} />
         ))}
 
         {/* smoke */}
@@ -1276,7 +1355,12 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
           )}
         </View>
 
-        <TouchableOpacity style={styles.pauseBtn} onPress={pauseGame}><Text style={{ color: '#fff', fontWeight: '900', fontSize: 16 }}>❚❚</Text></TouchableOpacity>
+        <View style={styles.pauseCol}>
+          <TouchableOpacity style={styles.pauseBtn} onPress={pauseGame}><Text style={{ color: '#fff', fontWeight: '900', fontSize: 16 }}>❚❚</Text></TouchableOpacity>
+          {settings.showFpsCounter && (
+            <Text style={styles.fpsTxt}>{Math.round(g.fpsEma || 0)} FPS · FX{['HIGH', 'MED', 'LOW'][g.fxLevel || 0]}</Text>
+          )}
+        </View>
       </View>
 
       {/* diffused core (Core Defense mode) */}
@@ -1361,17 +1445,14 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
           {['primary', 'secondary'].map((slot, i) => {
             const w = g.weapons[slot];
             const def = weaponById(w.id);
-            const active = g.activeSlot === slot;
+            const ammoTxt = w.stats.energy ? `${Math.floor(w.ammo)}⚡` : w.reloadUntil > now ? '…' : `${Math.floor(w.ammo)}/${w.stats.mag}`;
             return (
-              <TouchableOpacity
+              <WeaponSlotBtn
                 key={slot}
-                style={[styles.weaponBtn, active && styles.weaponBtnOn]}
+                label={`${i + 1} ${def.icon} ${def.name.split(' ')[0]} · ${ammoTxt}`}
+                active={g.activeSlot === slot}
                 onPress={() => swapWeapon(slot)}
-              >
-                <Text style={styles.weaponBtnTxt}>
-                  {i + 1} {def.icon} {def.name.split(' ')[0]} · {w.stats.energy ? `${Math.floor(w.ammo)}⚡` : w.reloadUntil > now ? '…' : `${Math.floor(w.ammo)}/${w.stats.mag}`}
-                </Text>
-              </TouchableOpacity>
+              />
             );
           })}
           {!activeWeapon.stats.energy && (
@@ -1383,11 +1464,8 @@ export default function Game({ profile, setup, onEnd, onQuit }) {
           <View style={styles.tacRow}>
             {(setup.tacticals || []).map((tid) => {
               const def = TACTICALS.find((t) => t.id === tid);
-              const count = g.tacCounts[tid] || 0;
               return (
-                <TouchableOpacity key={tid} style={[styles.tacBtn, count <= 0 && styles.tacBtnEmpty]} onPress={() => useTactical(tid)}>
-                  <Text style={styles.tacTxt}>{def?.icon} ×{count}</Text>
-                </TouchableOpacity>
+                <TacBtn key={tid} icon={def?.icon} count={g.tacCounts[tid] || 0} onPress={() => useTactical(tid)} />
               );
             })}
           </View>
@@ -1451,7 +1529,7 @@ function processingBots(g, now) {
   }
 }
 
-function TracerLine({ t, size }) {
+const TracerLine = React.memo(function TracerLine({ t, size }) {
   const { w, h } = size;
   const x1 = (t.x1 / 100) * w; const y1 = (t.y1 / 100) * h;
   const x2 = (t.x2 / 100) * w; const y2 = (t.y2 / 100) * h;
@@ -1467,7 +1545,7 @@ function TracerLine({ t, size }) {
       }}
     />
   );
-}
+});
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000', overflow: 'hidden' },
@@ -1506,6 +1584,8 @@ const styles = StyleSheet.create({
   hudBig: { color: '#fff', fontSize: 22, fontWeight: '900', textShadowColor: '#000', textShadowRadius: 6, letterSpacing: 1 },
   hudSmall: { color: '#d8b4fe', fontSize: 12.5, fontWeight: '800', textShadowColor: '#000', textShadowRadius: 4 },
   pauseBtn: { width: 42, height: 42, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.55)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)', alignItems: 'center', justifyContent: 'center' },
+  pauseCol: { alignItems: 'flex-end' },
+  fpsTxt: { color: '#9a9ac4', fontSize: 10, fontWeight: '800', marginTop: 3, textShadowColor: '#000', textShadowRadius: 3 },
   coreWrap: { position: 'absolute', bottom: 132, alignSelf: 'center', alignItems: 'center', width: 170 },
   coreTxt: { color: '#7dd3fc', fontSize: 13, fontWeight: '900', textShadowColor: '#000', textShadowRadius: 4, marginBottom: 3 },
   coreTrack: { width: '100%', height: 10, borderRadius: 6, backgroundColor: 'rgba(0,0,0,0.6)', overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(56,189,248,0.5)' },

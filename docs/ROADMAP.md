@@ -42,7 +42,7 @@ tested (on-device playtest pending) · **3** in development · **4** planned ·
 | Daily missions, ranks, achievements, stats | 2 | |
 | Private online multiplayer + server-authoritative anti-cheat | 5 | Needs backend decision + hosting-cost disclosure (spec §1) |
 | Unity/APK-native release track | 5 | Needs Unity/Android SDK; EAS preview profile exists for the Expo track |
-| Graphics preset setting | 4 | Field reserved; no fake toggle shipped |
+| Graphics presets + FPS counter + adaptive quality | 2 | Presets wired to tick cadence/fx caps/shake with real-dt simulation; effects auto-step down on sustained overrun; FPS/FX readout in-match. On-device before/after measurement still pending |
 | Remaining ~13 long-term modes (tournaments, extraction…) | 4 | Most need Stage 3 backend |
 
 ## Next steps (priority order)
@@ -56,7 +56,7 @@ tested (on-device playtest pending) · **3** in development · **4** planned ·
 4. Backend decision for private rooms (server-authoritative scores/damage);
    only then class 3 → 2 for online play. No public matchmaking/discovery
    (spec restriction is permanent).
-5. Graphics presets wired to real particle/tick options, then removed from
-   "planned" honestly.
+5. ~~Graphics presets~~ — done in the 2026-12-21 perf pass; remaining
+   work is on-device FPS/battery verification per preset.
 6. Unity/ARCore spike only if/when a Unity-capable environment exists;
    until then it stays class 5 in every report.
