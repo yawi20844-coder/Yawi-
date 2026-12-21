@@ -13,7 +13,7 @@ on:
       - '*.md'
 
 permissions:
-  contents: read
+  contents: write # for the optional release upload on manual runs
 
 jobs:
   build-apk:
@@ -56,3 +56,19 @@ jobs:
           name: neighborhood-wars-ar-infinity-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      # Manual runs also publish/update the v1.1.0 GitHub Release so the APK
+      # is downloadable straight from the Releases page (no login needed).
+      - name: Publish APK to GitHub Release (manual runs)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          if gh release view v1.1.0 >/dev/null 2>&1; then
+            gh release upload v1.1.0 "$APK" --clobber
+          else
+            gh release create v1.1.0 "$APK" \
+              --title "Neighborhood Wars AR: Infinity v1.1.0" \
+              --notes "Debug-signed sideload APK (built by GitHub Actions from main). To install: download app-debug.apk, allow 'install from unknown sources' for your browser/files app, then open it. Test build — for the signed store build use EAS production."
+          fi
