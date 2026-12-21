@@ -1,0 +1,74 @@
+# Builds an installable Android APK on GitHub's runners (which have the
+# JDK + Android SDK this sandbox lacks) and uploads it as a workflow artifact.
+# Debug-signed on purpose: directly sideloadable for testing, no store
+# account/signing keys involved. For a store release use EAS production.
+name: Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/af477290-yawi]
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+
+permissions:
+  contents: write # for the optional release upload on manual runs
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # GitHub's ubuntu runners ship the Android SDK at $ANDROID_HOME;
+      # just add the API-35 platform/build-tools that Expo SDK 52 needs.
+      - name: Install Android SDK packages (API 35)
+        run: |
+          SDKM="$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")"
+          echo "sdkmanager: $SDKM"
+          yes | "$SDKM" --licenses || true
+          "$SDKM" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Generate native android/ project (Expo prebuild)
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Build debug APK (sideloadable)
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neighborhood-wars-ar-infinity-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      # Manual runs also publish/update the v1.1.0 GitHub Release so the APK
+      # is downloadable straight from the Releases page (no login needed).
+      - name: Publish APK to GitHub Release (manual runs)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          if gh release view v1.1.0 >/dev/null 2>&1; then
+            gh release upload v1.1.0 "$APK" --clobber
+          else
+            gh release create v1.1.0 "$APK" \
+              --title "Neighborhood Wars AR: Infinity v1.1.0" \
+              --notes "Debug-signed sideload APK (built by GitHub Actions from main). To install: download app-debug.apk, allow 'install from unknown sources' for your browser/files app, then open it. Test build — for the signed store build use EAS production."
+          fi
