@@ -1,22 +1,26 @@
 {
-  "name": "yawitv",
-  "private": true,
+  "name": "lightstrike-ar",
   "version": "1.0.0",
-  "type": "module",
-  "description": "YawiTV — anime catalogue & player powered by the live AniList API. Home, browse, search, schedule, detail, watch, library.",
+  "main": "index.js",
+  "private": true,
   "scripts": {
-    "dev": "vite --host 0.0.0.0 --port 5173",
-    "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0 --port 4173"
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "expo start --web"
   },
   "dependencies": {
-    "hls.js": "^1.5.13",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "react-router-dom": "^6.28.0"
+    "expo": "~52.0.0",
+    "react": "18.3.1",
+    "react-native": "0.76.9",
+    "expo-camera": "~16.0.18",
+    "expo-sensors": "~14.0.2",
+    "expo-haptics": "~14.0.1",
+    "@react-native-async-storage/async-storage": "1.23.1",
+    "expo-asset": "~11.0.5"
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "^4.3.4",
-    "vite": "^5.4.11"
+    "@babel/core": "^7.25.2",
+    "babel-preset-expo": "~12.0.9"
   }
 }
